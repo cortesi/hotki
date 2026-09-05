@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant as TokioInstant;
 
-use crate::{Capabilities, DisplaysSnapshot, EventCursor, FocusSnapshot};
+use crate::{Capabilities, EventCursor, FocusSnapshot, WorldSnapshotLite};
 
 /// Result of resolving one exact running application name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,52 +57,11 @@ pub struct WindowKey {
     pub id: u32,
 }
 
-/// Snapshot of a single window. This is intentionally minimal: app/title/pid/id
-/// plus focus and display linkage.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorldWindow {
-    /// Human-readable application name.
-    pub app: String,
-    /// Window title (best-effort; may be empty when unavailable).
-    pub title: String,
-    /// Owning process id.
-    pub pid: i32,
-    /// Opaque window identifier.
-    pub id: u32,
-    /// Identifier of the display containing the window, if known.
-    pub display_id: Option<u32>,
-    /// True if this window is considered focused.
-    pub focused: bool,
-}
-
-impl WorldWindow {
-    /// Identifier pairing pid and id.
-    #[must_use]
-    pub fn world_id(&self) -> WindowKey {
-        WindowKey {
-            pid: self.pid,
-            id: self.id,
-        }
-    }
-}
-
-/// Convert a world window snapshot into the shared focus snapshot type.
-#[must_use]
-pub fn focus_snapshot(window: &WorldWindow) -> FocusSnapshot {
-    FocusSnapshot {
-        id: window.id,
-        app: window.app.clone(),
-        title: window.title.clone(),
-        pid: window.pid,
-        display_id: window.display_id,
-    }
-}
-
 /// Subscribe to world events together with the current focused snapshot, if
 /// any.
 pub fn subscribe_with_snapshot(world: &dyn WorldView) -> (EventCursor, Option<FocusSnapshot>) {
     let cursor = world.subscribe();
-    let focus = world.focus_snapshot();
+    let focus = world.snapshot().focused;
     (cursor, focus)
 }
 
@@ -170,26 +129,14 @@ pub trait WorldView: Send + Sync {
         deadline: TokioInstant,
     ) -> Option<WorldEvent>;
 
-    /// Retrieve the latest world snapshot.
-    fn snapshot(&self) -> Vec<WorldWindow>;
-
-    /// Retrieve the currently focused window key, if any.
-    fn focused(&self) -> Option<WindowKey>;
-
-    /// Retrieve the semantic snapshot of the currently focused window, if any.
-    fn focus_snapshot(&self) -> Option<FocusSnapshot>;
-
-    /// Fetch current capability and permission information.
-    fn capabilities(&self) -> Capabilities;
+    /// Retrieve the latest world snapshot (focus + displays).
+    fn snapshot(&self) -> WorldSnapshotLite;
 
     /// Fetch comprehensive world status diagnostics.
     fn status(&self) -> WorldStatus;
 
     /// Resolve one exact AppKit localized name to a running process.
     fn resolve_application(&self, app_name: &str) -> ApplicationResolution;
-
-    /// Retrieve the tracked display geometry snapshot.
-    fn displays(&self) -> DisplaysSnapshot;
 
     /// Wait until a refresh begun after this call has updated the world state.
     async fn refresh(&self);

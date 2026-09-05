@@ -19,10 +19,6 @@ mod install;
 mod luau;
 /// Screenshot generation tasks.
 mod screenshots;
-/// Complete repository test gate.
-mod test;
-/// Linting and formatting tasks.
-mod tidy;
 /// Workspace discovery and metadata helpers.
 mod workspace;
 
@@ -50,12 +46,8 @@ enum Xtask {
     Install(install::InstallArgs),
     /// Generate UI screenshots for the README gallery.
     Screenshots,
-    /// Run Luau validation, Rust tests, and native smoketests.
-    Test,
     /// Validate Luau API/docs, style files, and example configs.
     Luau,
-    /// Run clippy fixes and format the workspace.
-    Tidy,
 }
 
 /// Execute the `cargo xtask` CLI.
@@ -69,8 +61,6 @@ pub fn run() -> Result<()> {
         Xtask::Edev => edev::validate(&root_dir),
         Xtask::Install(args) => install::install(&root_dir, &args),
         Xtask::Screenshots => screenshots::screenshots(&root_dir),
-        Xtask::Test => test::test(&root_dir),
         Xtask::Luau => luau::luau(&root_dir),
-        Xtask::Tidy => tidy::tidy(&root_dir),
     }
 }

@@ -21,6 +21,7 @@ pub use focus::FocusSnapshot;
 pub use input::{
     Heartbeat, InputHealth, SecureInputOwner, SecureInputState, TapLifecycle, TapMode,
 };
+pub use rpc::WorldSnapshotLite;
 pub use style::{
     FontWeight, HudPressedStyle, HudStyle, Mode, NotifyConfig, NotifyPos, NotifyTheme,
     NotifyWindowStyle, Offset, Pos, SelectorStyle, Style,

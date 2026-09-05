@@ -8,41 +8,27 @@ use std::{
 };
 
 use hotki_engine::Engine;
-use hotki_protocol::MsgToUI;
 use parking_lot::Mutex;
 use tokio::sync::{
-    Mutex as AsyncMutex, OnceCell,
-    mpsc::{self, Sender, UnboundedSender},
+    Mutex as AsyncMutex,
+    mpsc::{self, UnboundedSender},
 };
 use tracing::trace;
 
 const DEFAULT_QUEUE_CAPACITY: usize = 64;
 const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Runtime handles needed by a worker task to lazily initialize and dispatch
-/// through the engine.
+/// Runtime handles needed by a worker task to dispatch through the engine.
 #[derive(Clone)]
 pub(super) struct WorkerRuntime {
-    engine: Arc<OnceCell<Engine>>,
-    manager: Arc<mac_hotkey::Manager>,
-    event_tx: Sender<MsgToUI>,
+    engine: Engine,
     shutdown: Arc<AtomicBool>,
 }
 
 impl WorkerRuntime {
     /// Build runtime handles for newly spawned worker tasks.
-    pub(super) fn new(
-        engine: Arc<OnceCell<Engine>>,
-        manager: Arc<mac_hotkey::Manager>,
-        event_tx: Sender<MsgToUI>,
-        shutdown: Arc<AtomicBool>,
-    ) -> Self {
-        Self {
-            engine,
-            manager,
-            event_tx,
-            shutdown,
-        }
+    pub(super) fn new(engine: Engine, shutdown: Arc<AtomicBool>) -> Self {
+        Self { engine, shutdown }
     }
 }
 
@@ -217,12 +203,7 @@ impl WorkerPool {
 
         tokio::spawn(async move {
             let _generation_guard = handoff.lock_owned().await;
-            let eng = runtime
-                .engine
-                .get_or_init(|| async {
-                    Engine::new(runtime.manager.clone(), runtime.event_tx.clone())
-                })
-                .await;
+            let eng = &runtime.engine;
 
             loop {
                 if runtime.shutdown.load(Ordering::SeqCst) {
@@ -335,7 +316,7 @@ mod tests {
     };
 
     use mac_keycode::Key;
-    use tokio::{sync::OnceCell, time::advance};
+    use tokio::time::advance;
     use tracing::warn;
 
     use super::*;
@@ -352,12 +333,8 @@ mod tests {
             }
         };
         let (event_tx, _event_rx) = hotki_protocol::ipc::ui_channel();
-        Some(WorkerRuntime::new(
-            Arc::new(OnceCell::new()),
-            manager,
-            event_tx,
-            Arc::new(AtomicBool::new(false)),
-        ))
+        let engine = Engine::new(manager, event_tx);
+        Some(WorkerRuntime::new(engine, Arc::new(AtomicBool::new(false))))
     }
 
     fn pool() -> WorkerPool {

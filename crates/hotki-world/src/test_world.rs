@@ -4,9 +4,9 @@ use async_trait::async_trait;
 use parking_lot::RwLock;
 
 use crate::{
-    ApplicationResolution, DisplaysSnapshot, WorldEvent, WorldWindow,
+    ApplicationResolution, DisplaysSnapshot, FocusSnapshot, WorldEvent, WorldSnapshotLite,
     state::{CoreWorldView, WorldCore},
-    types::{RunningApplication, WindowKey, resolve_application},
+    types::{RunningApplication, resolve_application},
 };
 
 /// Running-application fixture for [`TestWorld`].
@@ -36,13 +36,19 @@ impl TestWorld {
         }
     }
 
-    /// Replace the snapshot and focused key atomically.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the focused key is absent from the supplied snapshot.
-    pub fn set_snapshot(&self, snapshot: Vec<WorldWindow>, focused: Option<WindowKey>) {
-        if let Some(change) = self.core.state.set_snapshot(snapshot, focused) {
+    /// Replace the focus snapshot directly.
+    pub fn set_focus(&self, focus: Option<FocusSnapshot>) {
+        if let Some(change) = self.core.state.set_focus(focus) {
+            self.core.hub.publish(WorldEvent::FocusChanged(change));
+        }
+    }
+
+    /// Replace the complete focus and display snapshot directly.
+    pub fn set_snapshot(&self, snapshot: WorldSnapshotLite) {
+        if self.core.state.set_displays(snapshot.displays) {
+            self.core.hub.publish(WorldEvent::DisplaysChanged);
+        }
+        if let Some(change) = self.core.state.set_focus(snapshot.focused) {
             self.core.hub.publish(WorldEvent::FocusChanged(change));
         }
     }
@@ -54,8 +60,9 @@ impl TestWorld {
 
     /// Replace the tracked display snapshot.
     pub fn set_displays(&self, displays: DisplaysSnapshot) {
-        self.core.state.set_displays(displays);
-        self.core.hub.publish(WorldEvent::DisplaysChanged);
+        if self.core.state.set_displays(displays) {
+            self.core.hub.publish(WorldEvent::DisplaysChanged);
+        }
     }
 
     /// Replace the deterministic running-application snapshot.
@@ -106,7 +113,7 @@ mod tests {
     #[tokio::test]
     async fn application_resolution_is_exact_deduplicated_and_window_independent() {
         let world = TestWorld::new();
-        world.set_snapshot(Vec::new(), None);
+        world.set_focus(None);
         world.set_running_applications(vec![
             application(Some("YouTube Music"), 41, false),
             application(Some("YouTube Music"), 41, false),

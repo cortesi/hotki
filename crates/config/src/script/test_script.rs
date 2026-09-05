@@ -62,26 +62,21 @@ mod tests {
         rendered
             .bindings
             .iter()
-            .find_map(|(candidate, binding)| {
-                if *candidate == chord {
-                    Some(binding)
-                } else {
-                    None
-                }
-            })
+            .find(|binding| binding.chord == chord)
             .unwrap_or_else(|| panic!("missing binding ident '{ident}'"))
     }
 
     fn push_mode(stack: &mut Vec<ModeFrame>, binding: &Binding) {
-        let BindingKind::Mode(mode) = binding.kind.clone() else {
+        let BindingKind::Mode { mode, capture } = binding.kind.clone() else {
             panic!("binding is not a mode entry: {:?}", binding.kind);
         };
+        let mode_id = mode.id();
         stack.push(ModeFrame {
             title: binding.desc.clone(),
             closure: mode,
-            entered_via: binding.mode_id.map(|id| (binding.chord.clone(), id)),
+            entered_via: Some((binding.chord.clone(), mode_id)),
             rendered: Vec::new(),
-            capture: binding.mode_capture,
+            capture,
         });
     }
 
@@ -179,10 +174,10 @@ mod tests {
                 .rendered
                 .bindings
                 .iter()
-                .filter(|(_, binding)| matches!(binding.desc.as_str(), "brave" | "obsidian"))
+                .filter(|binding| matches!(binding.desc.as_str(), "brave" | "obsidian"))
                 .collect();
             assert_eq!(route_bindings.len(), 1, "unexpected routes for {app}");
-            let route_binding = &route_bindings[0].1;
+            let route_binding = route_bindings[0];
             assert_eq!(route_binding.desc, route);
             push_mode(&mut stack, route_binding);
 
@@ -194,7 +189,7 @@ mod tests {
                         .rendered
                         .bindings
                         .iter()
-                        .any(|(candidate, _)| candidate == &Chord::parse(chord).unwrap()),
+                        .any(|binding| binding.chord == Chord::parse(chord).unwrap()),
                     "missing {chord} in {app} route"
                 );
             }
@@ -473,7 +468,7 @@ end
         assert!(!b.flags.hidden);
         assert!(!b.flags.global);
         assert!(b.flags.stay);
-        assert!(b.mode_capture);
+        assert!(matches!(b.kind, BindingKind::Mode { capture: true, .. }));
 
         let c = find_binding(&root.rendered, "c");
         assert!(c.flags.hidden);
@@ -958,15 +953,15 @@ return r.combine(
         let finder = render_stack(&mut cfg, &mut stack, &base_ctx("Finder", true, 0), &style)
             .expect("render Finder");
         assert_eq!(finder.rendered.bindings.len(), 2);
-        assert_eq!(finder.rendered.bindings[0].1.desc, "base");
-        assert_eq!(finder.rendered.bindings[1].1.desc, "exact");
+        assert_eq!(finder.rendered.bindings[0].desc, "base");
+        assert_eq!(finder.rendered.bindings[1].desc, "exact");
         assert_eq!(finder.warnings.len(), 1, "all matching routes should run");
-        assert!(finder.rendered.bindings[0].1.pos.is_some());
+        assert!(finder.rendered.bindings[0].pos.is_some());
 
         let other = render_stack(&mut cfg, &mut stack, &base_ctx("Safari", true, 0), &style)
             .expect("rerender Safari");
         assert_eq!(other.rendered.bindings.len(), 1);
-        assert_eq!(other.rendered.bindings[0].1.desc, "base");
+        assert_eq!(other.rendered.bindings[0].desc, "base");
         assert!(other.warnings.is_empty());
     }
 

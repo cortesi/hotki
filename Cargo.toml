@@ -87,6 +87,7 @@ too_many_lines = "warn"
 schema-version = 1
 requires-nanocode = ">=0.1, <0.2"
 features = "default"
+cargo-release = "mac-keycode"
 tidy-hooks = [["cargo", "xtask", "luau"], ["cargo", "xtask", "edev"], ["cargo-machete"]]
 
 [profile.dev]

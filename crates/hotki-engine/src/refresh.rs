@@ -76,7 +76,7 @@ fn build_loaded_refresh_plan(
         .rendered
         .bindings
         .iter()
-        .map(|(chord, _binding)| (chord.to_string(), chord.clone()))
+        .map(|binding| (binding.chord.to_string(), binding.chord.clone()))
         .collect::<Vec<_>>();
     key_pairs.sort_by(|a, b| a.0.cmp(&b.0));
 
@@ -182,7 +182,7 @@ impl Engine {
         if !plan.errors.is_empty() {
             return Err(Error::Msg(plan.errors.join("\n")));
         }
-        let displays = self.world.displays();
+        let displays = self.world.snapshot().displays;
         Ok(PreparedConfig {
             path: path.to_path_buf(),
             config,
@@ -249,7 +249,7 @@ impl Engine {
         let _transaction = self.config_transaction.lock().await;
         tracing::debug!(focus = ?focus, "start context update");
         let start = Instant::now();
-        let displays = self.world.displays();
+        let displays = self.world.snapshot().displays;
         let mut config_guard = self.config.lock().await;
         let mut runtime_guard = self.runtime.lock().await;
         let mut manager = self.binding_manager.lock().await;

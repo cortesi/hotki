@@ -6986,7 +6986,6 @@ name = "xtask"
 version = "0.0.1"
 dependencies = [
  "clap",
- "config",
  "libc",
  "serde_json",
  "thiserror 2.0.19",

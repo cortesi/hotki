@@ -85,6 +85,12 @@ impl ModeRef {
         })
     }
 
+    /// Return the stable identity for this mode.
+    #[must_use]
+    pub fn id(&self) -> ModeId {
+        self.id
+    }
+
     /// Return the default title declared for this mode, if any.
     pub fn default_title(&self) -> Option<&str> {
         self.default_title.as_deref()
@@ -347,7 +353,12 @@ pub enum BindingKind {
     /// Handler binding.
     Handler(HandlerRef),
     /// Mode entry binding.
-    Mode(ModeRef),
+    Mode {
+        /// Mode closure backing this frame.
+        mode: ModeRef,
+        /// True when entering the bound mode should enable capture-all.
+        capture: bool,
+    },
 }
 
 /// A rendered binding entry.
@@ -359,12 +370,8 @@ pub struct Binding {
     pub desc: String,
     /// Binding behavior.
     pub kind: BindingKind,
-    /// Mode identity when `kind` is [`BindingKind::Mode`].
-    pub mode_id: Option<ModeId>,
     /// Execution and visibility flags.
     pub(crate) flags: BindingFlags,
-    /// True when entering the bound mode should enable capture-all.
-    pub mode_capture: bool,
     /// Source position of the binding declaration for diagnostics.
     pub(crate) pos: Option<SourcePos>,
 }
@@ -395,7 +402,7 @@ pub struct ModeFrame {
 #[derive(Debug, Clone)]
 pub struct RenderedState {
     /// Flattened binding list used for dispatch and HUD generation.
-    pub bindings: Vec<(Chord, Binding)>,
+    pub bindings: Vec<Binding>,
     /// HUD rows visible in the current mode.
     pub hud_rows: Vec<HudRow>,
     /// Effective resolved style.

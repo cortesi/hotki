@@ -208,8 +208,6 @@ fn binding_from_handler<'s>(
         desc,
         kind: BindingKind::Handler(HandlerRef::from_function(scope, action)?),
         flags: BindingFlags::default(),
-        mode_id: None,
-        mode_capture: false,
         pos,
     };
     apply_binding_options(&mut binding, Some(defaults.merged_with(options)));
@@ -228,18 +226,16 @@ fn binding_from_mode<'s>(
     let chord = parse_chord(chord)?;
     let mode = ModeRef::from_function(scope, render, Some(title.clone()))?;
     let pos = current_source_pos(scope);
+    let capture = options.and_then(|opts| opts.capture).unwrap_or(false);
     let mut binding = Binding {
         chord,
         desc: title,
-        kind: BindingKind::Mode(mode.clone()),
+        kind: BindingKind::Mode { mode, capture },
         flags: BindingFlags::default(),
-        mode_id: Some(mode.id),
-        mode_capture: false,
         pos,
     };
     let binding_opts = options.map(|opts| &opts.binding);
     apply_binding_options(&mut binding, Some(defaults.merged_with(binding_opts)));
-    binding.mode_capture = options.and_then(|opts| opts.capture).unwrap_or(false);
     Ok(binding)
 }
 

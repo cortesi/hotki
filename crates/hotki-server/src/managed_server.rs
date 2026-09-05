@@ -52,9 +52,8 @@ impl Default for RetryPolicy {
 pub(crate) struct ManagedServer {
     socket_path: String,
     auto_spawn: bool,
-    config: Option<ProcessConfig>,
-    pending_log_filter: Option<String>,
-    pending_event_tap_enabled: Option<bool>,
+    log_filter: Option<String>,
+    event_tap_enabled: bool,
     server: Option<ServerProcess>,
     retry_policy: RetryPolicy,
 }
@@ -70,9 +69,8 @@ impl ManagedServer {
         Self {
             socket_path: socket_path.into(),
             auto_spawn: false,
-            config: None,
-            pending_log_filter: None,
-            pending_event_tap_enabled: None,
+            log_filter: None,
+            event_tap_enabled: true,
             server: None,
             retry_policy: RetryPolicy::default(),
         }
@@ -86,8 +84,18 @@ impl ManagedServer {
 
     /// Return the current managed process config, if auto-spawn is enabled.
     #[cfg(test)]
-    pub(crate) fn server_config(&self) -> Option<&ProcessConfig> {
-        self.config.as_ref()
+    pub(crate) fn server_config(&self) -> Option<ProcessConfig> {
+        if !self.auto_spawn {
+            return None;
+        }
+        let current_exe = env::current_exe().ok()?;
+        Some(ProcessConfig::new(
+            current_exe,
+            &self.socket_path,
+            process::id(),
+            self.log_filter.clone(),
+            self.event_tap_enabled,
+        ))
     }
 
     /// Return whether automatic server spawning is enabled.
@@ -106,75 +114,47 @@ impl ManagedServer {
         self.server.is_some()
     }
 
-    /// Update the socket path and keep any managed process config in sync.
+    /// Update the socket path.
     pub(crate) fn set_socket_path(&mut self, socket_path: impl Into<String>) {
         self.socket_path = socket_path.into();
-        if let Some(config) = &mut self.config {
-            config.set_socket_path(&self.socket_path);
-        }
     }
 
     /// Enable automatic server spawning using the current executable.
     pub(crate) fn enable_auto_spawn_server(&mut self) {
         self.auto_spawn = true;
-        self.ensure_auto_spawn_config();
-    }
-
-    fn ensure_auto_spawn_config(&mut self) -> Option<&mut ProcessConfig> {
-        if !self.auto_spawn {
-            return None;
-        }
-        if let Ok(current_exe) = env::current_exe() {
-            let mut config = self
-                .config
-                .take()
-                .unwrap_or_else(|| ProcessConfig::new(current_exe.clone()));
-            config.set_executable(current_exe);
-            config.ensure_server_mode();
-            config.set_socket_path(&self.socket_path);
-            config.set_parent_pid(process::id());
-            if let Some(filter) = &self.pending_log_filter {
-                config.set_log_filter(filter);
-            }
-            if let Some(enabled) = self.pending_event_tap_enabled {
-                config.set_event_tap_enabled(enabled);
-            }
-            self.config = Some(config);
-        }
-        self.config.as_mut()
     }
 
     /// Propagate a log filter to any auto-spawned server via `--log-filter`.
     pub(crate) fn set_server_log_filter(&mut self, filter: impl Into<String>) {
-        let filter = filter.into();
-        self.pending_log_filter = Some(filter.clone());
-        if let Some(config) = self.ensure_auto_spawn_config() {
-            config.set_log_filter(&filter);
-        }
+        self.log_filter = Some(filter.into());
     }
 
     /// Configure whether an auto-spawned server starts the physical keyboard
     /// event tap.
     pub(crate) fn set_server_event_tap_enabled(&mut self, enabled: bool) {
-        self.pending_event_tap_enabled = Some(enabled);
-        if let Some(config) = self.ensure_auto_spawn_config() {
-            config.set_event_tap_enabled(enabled);
-        }
+        self.event_tap_enabled = enabled;
     }
 
     /// Disable automatic server spawning and only connect to existing servers.
     pub(crate) fn disable_auto_spawn(&mut self) {
         self.auto_spawn = false;
-        self.config = None;
     }
 
     /// Connect to the server, spawning and tracking a managed process if
     /// configured.
     pub(crate) async fn connect(&mut self) -> Result<Connection> {
         let mut spawned_server = None;
-        if let Some(config) = &self.config {
+        if self.auto_spawn {
+            let current_exe = env::current_exe().map_err(Error::Io)?;
+            let config = ProcessConfig::new(
+                current_exe,
+                &self.socket_path,
+                process::id(),
+                self.log_filter.clone(),
+                self.event_tap_enabled,
+            );
             debug!("Spawning new server at {}", self.socket_path);
-            let mut server = ServerProcess::new(config.clone());
+            let mut server = ServerProcess::new(config);
             server.start().await?;
             spawned_server = Some(server);
         }

@@ -35,8 +35,8 @@ use hotki_protocol::rpc::{HotkeyMethod, RpcErrorCode, RpcFailure, ServerStatusLi
 use mrpc::{Connection as MrpcConnection, RpcError, RpcSender, Value};
 pub(crate) use rpc::dec_inject_key_param;
 use rpc::{
-    build_snapshot_payload, enc_server_status, enc_world_snapshot, enc_world_status,
-    inject_kind_to_event, string_param, typed_err,
+    enc_server_status, enc_world_snapshot, enc_world_status, inject_kind_to_event, string_param,
+    typed_err,
 };
 use tokio::sync::OnceCell;
 use tracing::{debug, info, trace, warn};
@@ -229,11 +229,8 @@ impl HotkeyService {
 
     async fn handle_get_world_snapshot(&self) -> StdResult<Value, RpcError> {
         let engine = self.engine().await;
-        let world = engine.world();
-        let displays = world.displays();
-        let focused_app = world.focus_snapshot();
-        let payload = build_snapshot_payload(displays, focused_app);
-        enc_world_snapshot(&payload)
+        let snapshot = engine.world().snapshot();
+        enc_world_snapshot(&snapshot)
             .map_err(|err| typed_err(RpcFailure::new(RpcErrorCode::InvalidType, err.to_string())))
     }
 
@@ -360,20 +357,13 @@ impl MrpcConnection for HotkeyService {
 impl HotkeyService {
     /// Dispatches a hotkey event to the appropriate per-ID worker task.
     /// If no worker task exists for the given ID, one is spawned.
-    pub(crate) fn dispatch_event_to_worker(&self, ev: mac_hotkey::Event) {
+    pub(crate) fn dispatch_event_to_worker(&self, ev: mac_hotkey::Event, engine: &Engine) {
         let id = ev.id;
         let kind = ev.kind;
-        let engine = self.engine.clone();
-        let manager = self.manager.clone();
-        let event_tx = self.events.sender();
         let shutdown = self.shutdown_flag();
-        let result = self.workers.dispatch(ev, || {
-            WorkerRuntime::new(
-                engine.clone(),
-                manager.clone(),
-                event_tx.clone(),
-                shutdown.clone(),
-            )
+        let engine = engine.clone();
+        let result = self.workers.dispatch(ev, move || {
+            WorkerRuntime::new(engine.clone(), shutdown.clone())
         });
         self.handle_worker_dispatch_result(result, id, kind);
     }
@@ -423,11 +413,12 @@ impl HotkeyService {
 
         let this = self.clone();
         tokio::spawn(async move {
+            let engine = this.engine().await.clone();
             while let Some(ev) = rx_ev.recv().await {
                 if shutdown.load(Ordering::SeqCst) {
                     break;
                 }
-                this.dispatch_event_to_worker(ev);
+                this.dispatch_event_to_worker(ev, &engine);
             }
         });
 
@@ -509,5 +500,29 @@ mod tests {
         ] {
             assert!(!input_health(status).blocked);
         }
+    }
+
+    #[tokio::test]
+    async fn concurrent_engine_initialization_starts_single_pipeline() {
+        let manager = match mac_hotkey::Manager::new() {
+            Ok(manager) => Arc::new(manager),
+            Err(err) => {
+                tracing::warn!("mac_hotkey::Manager failed: {:?}", err);
+                return;
+            }
+        };
+        let shutdown = ShutdownCoordinator::new();
+        let idle_state = Arc::new(IdleTimerState::new(0));
+        let service = Arc::new(HotkeyService::new(manager, shutdown, idle_state));
+
+        let s1 = service.clone();
+        let s2 = service.clone();
+        let (e1, e2) = tokio::join!(
+            tokio::spawn(async move { s1.engine().await.clone() }),
+            tokio::spawn(async move { s2.engine().await.clone() })
+        );
+        let e1 = e1.unwrap();
+        let e2 = e2.unwrap();
+        assert_eq!(e1.world().status(), e2.world().status());
     }
 }

@@ -96,13 +96,14 @@ impl Engine {
     ) -> Result<Option<DispatchResult>> {
         let stays_in_mode = binding.stays_in_mode();
         let result = match binding.kind {
-            dyn_engine::BindingKind::Mode(mode) => {
+            dyn_engine::BindingKind::Mode { mode, capture } => {
                 let mut rt = self.runtime.lock().await;
+                let mode_id = mode.id();
                 rt.push_mode(
                     binding.desc,
                     mode,
-                    binding.mode_id.map(|id| (binding.chord, id)),
-                    binding.mode_capture,
+                    Some((binding.chord, mode_id)),
+                    capture,
                     ctx.window,
                 );
                 DispatchResult::EnteredMode
@@ -303,8 +304,8 @@ impl Engine {
 mod tests {
     use std::{fs, sync::Arc};
 
-    use hotki_protocol::MsgToUI;
-    use hotki_world::{TestWorld, WindowKey, WorldWindow};
+    use hotki_protocol::{FocusSnapshot, MsgToUI};
+    use hotki_world::TestWorld;
     use tokio::sync::mpsc;
 
     use super::*;
@@ -313,17 +314,13 @@ mod tests {
     #[tokio::test]
     async fn dispatch_refreshes_focus_before_resolving_contextual_binding() {
         let world = Arc::new(TestWorld::new());
-        world.set_snapshot(
-            vec![WorldWindow {
-                app: "Old".into(),
-                title: "First".into(),
-                pid: 1,
-                id: 1,
-                display_id: None,
-                focused: true,
-            }],
-            Some(WindowKey { pid: 1, id: 1 }),
-        );
+        world.set_focus(Some(FocusSnapshot {
+            app: "Old".into(),
+            title: "First".into(),
+            pid: 1,
+            id: 1,
+            display_id: None,
+        }));
         let (tx, mut rx) = mpsc::channel(128);
         let engine = Engine::build(
             Arc::new(MockHotkeyApi::new()),
@@ -364,17 +361,13 @@ mod tests {
             .expect("registered binding");
         while rx.try_recv().is_ok() {}
 
-        world.set_snapshot(
-            vec![WorldWindow {
-                app: "New".into(),
-                title: "Second".into(),
-                pid: 2,
-                id: 2,
-                display_id: None,
-                focused: true,
-            }],
-            Some(WindowKey { pid: 2, id: 2 }),
-        );
+        world.set_focus(Some(FocusSnapshot {
+            app: "New".into(),
+            title: "Second".into(),
+            pid: 2,
+            id: 2,
+            display_id: None,
+        }));
         engine
             .dispatch(id, mac_hotkey::EventKind::KeyDown, false)
             .await

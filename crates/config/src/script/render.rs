@@ -72,8 +72,10 @@ fn render_stack_inner(
             };
             let entry_exists = stack[depth].rendered.iter().any(|binding| {
                 binding.chord == entered_chord
-                    && matches!(binding.kind, BindingKind::Mode(_))
-                    && binding.mode_id == Some(entered_mode_id)
+                    && match &binding.kind {
+                        BindingKind::Mode { mode, .. } => mode.id() == entered_mode_id,
+                        _ => false,
+                    }
             });
             if !entry_exists {
                 stack.truncate(depth + 1);
@@ -181,7 +183,7 @@ fn dedup_mode_bindings(cfg: &LoadedConfig, bindings: &[Binding]) -> (Vec<Binding
 }
 
 /// Flatten local and inherited bindings into dispatch order.
-fn flatten_bindings(stack: &[ModeFrame]) -> Vec<(Chord, Binding)> {
+fn flatten_bindings(stack: &[ModeFrame]) -> Vec<Binding> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
 
@@ -192,7 +194,7 @@ fn flatten_bindings(stack: &[ModeFrame]) -> Vec<(Chord, Binding)> {
     for binding in &top.rendered {
         let ident = binding.chord.to_string();
         if seen.insert(ident) {
-            out.push((binding.chord.clone(), binding.clone()));
+            out.push(binding.clone());
         }
     }
 
@@ -200,7 +202,7 @@ fn flatten_bindings(stack: &[ModeFrame]) -> Vec<(Chord, Binding)> {
         for binding in frame.rendered.iter().filter(|binding| binding.flags.global) {
             let ident = binding.chord.to_string();
             if seen.insert(ident) {
-                out.push((binding.chord.clone(), binding.clone()));
+                out.push(binding.clone());
             }
         }
     }
@@ -209,18 +211,18 @@ fn flatten_bindings(stack: &[ModeFrame]) -> Vec<(Chord, Binding)> {
 }
 
 /// Build visible HUD rows from the flattened binding list.
-fn build_hud_rows(bindings: &[(Chord, Binding)]) -> Vec<HudRow> {
+fn build_hud_rows(bindings: &[Binding]) -> Vec<HudRow> {
     let mut rows = Vec::new();
 
-    for (chord, binding) in bindings {
+    for binding in bindings {
         if binding.flags.hidden {
             continue;
         }
 
         rows.push(HudRow {
-            chord: chord.clone(),
+            chord: binding.chord.clone(),
             desc: binding.desc.clone(),
-            is_mode: matches!(binding.kind, BindingKind::Mode(_)),
+            is_mode: matches!(binding.kind, BindingKind::Mode { .. }),
             stay: binding.flags.stay,
         });
     }
@@ -251,11 +253,8 @@ fn location_string(pos: &SourcePos) -> String {
 
 /// Resolve a chord against the flattened rendered bindings.
 pub fn resolve_binding<'a>(state: &'a RenderedState, chord: &Chord) -> Option<&'a Binding> {
-    state.bindings.iter().find_map(|(candidate, binding)| {
-        if candidate == chord {
-            Some(binding)
-        } else {
-            None
-        }
-    })
+    state
+        .bindings
+        .iter()
+        .find(|binding| &binding.chord == chord)
 }

@@ -258,9 +258,10 @@ mod tests {
             .managed_server
             .server_config()
             .expect("server config");
-        assert!(cfg.args().iter().any(|a| a == "--server"));
+        let args = cfg.args();
+        assert!(args.iter().any(|a| a == "--server"));
         // expect a single --socket pair
-        assert_eq!(count_flag(cfg.args(), "--socket"), 1);
+        assert_eq!(count_flag(&args, "--socket"), 1);
     }
 
     #[test]
@@ -271,9 +272,10 @@ mod tests {
             .server_config()
             .expect("server config");
         // exactly one socket flag and value equals the client's socket_path
-        assert_eq!(count_flag(cfg.args(), "--socket"), 1);
-        let idx = cfg.args().iter().position(|a| a == "--socket").unwrap();
-        assert_eq!(cfg.args()[idx + 1], "/tmp/custom.sock");
+        let args = cfg.args();
+        assert_eq!(count_flag(&args, "--socket"), 1);
+        let idx = args.iter().position(|a| a == "--socket").unwrap();
+        assert_eq!(args[idx + 1], "/tmp/custom.sock");
     }
 
     #[test]
@@ -287,10 +289,11 @@ mod tests {
             .managed_server
             .server_config()
             .expect("server config");
-        assert_eq!(count_flag(cfg.args(), "--socket"), 1);
-        let idx = cfg.args().iter().position(|a| a == "--socket").unwrap();
-        assert_eq!(cfg.args()[idx + 1], "/tmp/early.sock");
-        assert!(cfg.args().iter().any(|a| a == "--server"));
+        let args = cfg.args();
+        assert_eq!(count_flag(&args, "--socket"), 1);
+        let idx = args.iter().position(|a| a == "--socket").unwrap();
+        assert_eq!(args[idx + 1], "/tmp/early.sock");
+        assert!(args.iter().any(|a| a == "--server"));
     }
 
     fn value_after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
@@ -308,11 +311,12 @@ mod tests {
             .server_config()
             .expect("server config");
         // Only one --server, one --socket, one --parent-pid
-        assert_eq!(count_flag(cfg.args(), "--server"), 1);
-        assert_eq!(count_flag(cfg.args(), "--socket"), 1);
-        assert_eq!(count_flag(cfg.args(), "--parent-pid"), 1);
+        let args = cfg.args();
+        assert_eq!(count_flag(&args, "--server"), 1);
+        assert_eq!(count_flag(&args, "--socket"), 1);
+        assert_eq!(count_flag(&args, "--parent-pid"), 1);
         assert_eq!(
-            value_after(cfg.args(), "--parent-pid"),
+            value_after(&args, "--parent-pid"),
             Some(process::id().to_string().as_str())
         );
     }
@@ -325,16 +329,18 @@ mod tests {
             .with_server_log_filter("a=info")
             .with_auto_spawn_server();
         let cfg1 = c1.managed_server.server_config().expect("server config");
-        assert_eq!(count_flag(cfg1.args(), "--log-filter"), 1);
-        assert_eq!(value_after(cfg1.args(), "--log-filter"), Some("a=info"));
+        let args1 = cfg1.args();
+        assert_eq!(count_flag(&args1, "--log-filter"), 1);
+        assert_eq!(value_after(&args1, "--log-filter"), Some("a=info"));
 
         // filter after auto
         let c2 = Client::new()
             .with_auto_spawn_server()
             .with_server_log_filter("b=debug");
         let cfg2 = c2.managed_server.server_config().expect("server config");
-        assert_eq!(count_flag(cfg2.args(), "--log-filter"), 1);
-        assert_eq!(value_after(cfg2.args(), "--log-filter"), Some("b=debug"));
+        let args2 = cfg2.args();
+        assert_eq!(count_flag(&args2, "--log-filter"), 1);
+        assert_eq!(value_after(&args2, "--log-filter"), Some("b=debug"));
 
         // filter override
         let c3 = Client::new()
@@ -342,8 +348,9 @@ mod tests {
             .with_server_log_filter("first")
             .with_server_log_filter("second");
         let cfg3 = c3.managed_server.server_config().expect("server config");
-        assert_eq!(count_flag(cfg3.args(), "--log-filter"), 1);
-        assert_eq!(value_after(cfg3.args(), "--log-filter"), Some("second"));
+        let args3 = cfg3.args();
+        assert_eq!(count_flag(&args3, "--log-filter"), 1);
+        assert_eq!(value_after(&args3, "--log-filter"), Some("second"));
     }
 
     #[test]
@@ -353,20 +360,23 @@ mod tests {
             .with_server_event_tap_enabled(false)
             .with_auto_spawn_server();
         let cfg1 = c1.managed_server.server_config().expect("server config");
-        assert_eq!(count_flag(cfg1.args(), "--disable-event-tap"), 1);
+        let args1 = cfg1.args();
+        assert_eq!(count_flag(&args1, "--disable-event-tap"), 1);
 
         let c2 = Client::new()
             .with_auto_spawn_server()
             .with_server_event_tap_enabled(false)
             .with_server_event_tap_enabled(false);
         let cfg2 = c2.managed_server.server_config().expect("server config");
-        assert_eq!(count_flag(cfg2.args(), "--disable-event-tap"), 1);
+        let args2 = cfg2.args();
+        assert_eq!(count_flag(&args2, "--disable-event-tap"), 1);
 
         let c3 = Client::new()
             .with_auto_spawn_server()
             .with_server_event_tap_enabled(false)
             .with_server_event_tap_enabled(true);
         let cfg3 = c3.managed_server.server_config().expect("server config");
-        assert_eq!(count_flag(cfg3.args(), "--disable-event-tap"), 0);
+        let args3 = cfg3.args();
+        assert_eq!(count_flag(&args3, "--disable-event-tap"), 0);
     }
 }

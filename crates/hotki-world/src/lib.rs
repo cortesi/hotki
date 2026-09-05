@@ -6,7 +6,6 @@
 //! Stage 3 of the WinOps removal collapses `hotki-world` into a read-only
 //! provider. The service now tracks only:
 //! - focused app/title/pid context (best-effort)
-//! - a lightweight window list
 //! - display geometry snapshots
 //!
 //! There are no mutating commands (place/hide/focus/raise); callers should use
@@ -28,14 +27,14 @@ mod types;
 use std::sync::Arc;
 
 pub use events::EventCursor;
-pub use hotki_protocol::{DisplayFrame, DisplaysSnapshot, FocusSnapshot};
+pub use hotki_protocol::{DisplayFrame, DisplaysSnapshot, FocusSnapshot, WorldSnapshotLite};
 pub use permissions::{PermissionState, PermissionsStatus as Capabilities};
 use polling::PollingWorld;
 #[cfg(any(test, feature = "test-utils"))]
 pub use test_world::{TestApplication, TestWorld};
 pub use types::{
     ApplicationResolution, FocusChange, WindowKey, WorldCfg, WorldEvent, WorldStatus, WorldView,
-    WorldWindow, focus_snapshot, subscribe_with_snapshot,
+    subscribe_with_snapshot,
 };
 
 /// Public helpers to spawn world views.

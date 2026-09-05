@@ -1,5 +1,5 @@
 use hotki_protocol::{
-    FocusSnapshot, MsgToUI,
+    MsgToUI,
     rpc::{
         InjectKeyReq, InjectKind, RpcErrorCode, RpcFailure, WorldSnapshotLite, encode_rpc_failure,
     },
@@ -46,14 +46,6 @@ pub(super) fn string_param(
             ))
         }
     }
-}
-
-/// Build the lightweight world snapshot payload returned over MRPC.
-pub(super) fn build_snapshot_payload(
-    displays: hotki_world::DisplaysSnapshot,
-    focused: Option<FocusSnapshot>,
-) -> WorldSnapshotLite {
-    WorldSnapshotLite { focused, displays }
 }
 
 /// Encode world status into an MRPC value for transport.

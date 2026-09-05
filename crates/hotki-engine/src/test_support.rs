@@ -13,11 +13,8 @@ use std::{
 };
 
 use hotki_protocol::MsgToUI;
-use hotki_world::{TestWorld, WindowKey, WorldView, WorldWindow};
-use tokio::{
-    sync::mpsc,
-    time::{Instant, sleep},
-};
+use hotki_world::TestWorld;
+use tokio::sync::mpsc;
 
 /// Run an asynchronous engine test body on a dedicated runtime.
 ///
@@ -36,25 +33,6 @@ where
     F: Future<Output = ()> + Send + 'static,
 {
     hotki_world::test_support::run_async_test_paused(fut);
-}
-
-/// Await until the world snapshot satisfies `pred`, up to `timeout_ms`.
-pub async fn wait_snapshot_until<F, W>(world: &W, timeout_ms: u64, mut pred: F) -> bool
-where
-    W: WorldView + ?Sized,
-    F: FnMut(&[hotki_world::WorldWindow]) -> bool,
-{
-    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-    loop {
-        let snapshot = world.snapshot();
-        if pred(&snapshot) {
-            return true;
-        }
-        if Instant::now() >= deadline {
-            return false;
-        }
-        sleep(Duration::from_millis(2)).await;
-    }
 }
 
 /// Construct a test engine with default mock components and optional relay
@@ -76,25 +54,14 @@ pub async fn set_world_focus(world: &TestWorld, app: &str, title: &str, pid: i32
 
 /// Seed the world focus to a window with an explicit CoreGraphics identifier.
 pub async fn set_world_focus_window(world: &TestWorld, app: &str, title: &str, pid: i32, id: u32) {
-    let window = WorldWindow {
+    let focus = hotki_protocol::FocusSnapshot {
         app: app.into(),
         title: title.into(),
         pid,
         id,
         display_id: None,
-        focused: true,
     };
-    let key = WindowKey { pid, id: window.id };
-    world.set_snapshot(vec![window], Some(key));
-
-    let ready = wait_snapshot_until(world, 200, |snap| {
-        snap.iter().any(|w| w.pid == pid && w.focused)
-    })
-    .await;
-    assert!(
-        ready,
-        "world failed to observe focused window pid={pid} app={app} title={title}"
-    );
+    world.set_focus(Some(focus));
 }
 
 fn workspace_tmp_dir() -> PathBuf {

@@ -13,7 +13,7 @@ use tokio::{
 };
 
 use crate::{
-    FocusSnapshot, WindowKey, WorldCfg, WorldWindow,
+    WorldCfg,
     platform::{PlatformSnapshot, capture_platform_snapshot},
     state::{CoreWorldView, WorldCore, WorldPollUpdate},
 };
@@ -180,36 +180,8 @@ impl PollTuner {
 }
 
 fn world_poll_update(platform: PlatformSnapshot) -> WorldPollUpdate {
-    let focused = platform.focused.as_ref().map(|window| WindowKey {
-        pid: window.pid,
-        id: window.id,
-    });
-    let focus = platform.focused.as_ref().map(|window| FocusSnapshot {
-        id: window.id,
-        app: window.app.clone(),
-        title: window.title.clone(),
-        pid: window.pid,
-        display_id: window.display_id,
-    });
-    let snapshot: Vec<WorldWindow> = platform
-        .windows
-        .iter()
-        .map(|window| WorldWindow {
-            app: window.app.clone(),
-            title: window.title.clone(),
-            pid: window.pid,
-            id: window.id,
-            display_id: window.display_id,
-            focused: focused
-                .map(|key| key.pid == window.pid && key.id == window.id)
-                .unwrap_or(false),
-        })
-        .collect();
-
     WorldPollUpdate {
-        snapshot,
-        focused,
-        focus,
+        focus: platform.focused,
         displays: platform.displays,
         capabilities: platform.capabilities,
     }

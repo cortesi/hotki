@@ -2,39 +2,28 @@
 
 use std::time::Duration;
 
-use crate::{FocusChange, TestWorld, WindowKey, WorldEvent, WorldView, WorldWindow};
+use crate::{FocusChange, FocusSnapshot, TestWorld, WindowKey, WorldEvent, WorldView};
 
 #[tokio::test]
 async fn testworld_snapshot_and_focus() {
     let world = TestWorld::new();
-    let key = WindowKey { pid: 42, id: 7 };
+    let focus = FocusSnapshot {
+        app: "TestApp".into(),
+        title: "TestTitle".into(),
+        pid: 42,
+        id: 7,
+        display_id: None,
+    };
     let mut cursor = world.subscribe();
-    world.set_snapshot(
-        vec![WorldWindow {
-            app: "TestApp".into(),
-            title: "TestTitle".into(),
-            pid: key.pid,
-            id: key.id,
-            display_id: None,
-            focused: true,
-        }],
-        Some(key),
-    );
+    world.set_focus(Some(focus.clone()));
 
     let snap = world.snapshot();
-    let focused = world.focused();
-    assert_eq!(snap.len(), 1);
-    assert_eq!(focused, Some(key));
-    assert_eq!(
-        world.focus_snapshot(),
-        Some(hotki_protocol::FocusSnapshot {
-            id: key.id,
-            app: "TestApp".into(),
-            title: "TestTitle".into(),
-            pid: key.pid,
-            display_id: None,
-        })
-    );
+    assert_eq!(snap.focused, Some(focus));
+
+    let status = world.status();
+    assert_eq!(status.windows_count, 1);
+    assert_eq!(status.focused, Some(WindowKey { pid: 42, id: 7 }));
+
     let deadline = tokio::time::Instant::now() + Duration::from_millis(50);
     let event = world.next_event_until(&mut cursor, deadline).await;
     assert!(
@@ -51,22 +40,20 @@ async fn testworld_snapshot_and_focus() {
 #[tokio::test]
 async fn same_window_title_change_emits_focus_event() {
     let world = TestWorld::new();
-    let key = WindowKey { pid: 42, id: 7 };
     let mut cursor = world.subscribe();
-    let window = |title: &str| WorldWindow {
+    let focus = |title: &str| FocusSnapshot {
         app: "TestApp".into(),
         title: title.into(),
-        pid: key.pid,
-        id: key.id,
+        pid: 42,
+        id: 7,
         display_id: Some(1),
-        focused: true,
     };
 
-    world.set_snapshot(vec![window("First")], Some(key));
+    world.set_focus(Some(focus("First")));
     let deadline = tokio::time::Instant::now() + Duration::from_millis(50);
     world.next_event_until(&mut cursor, deadline).await;
 
-    world.set_snapshot(vec![window("Second")], Some(key));
+    world.set_focus(Some(focus("Second")));
     let deadline = tokio::time::Instant::now() + Duration::from_millis(50);
     let event = world.next_event_until(&mut cursor, deadline).await;
 
@@ -77,7 +64,7 @@ async fn same_window_title_change_emits_focus_event() {
         ))) if title == "Second"
     ));
     assert_eq!(
-        world.focus_snapshot().map(|focus| focus.title),
+        world.snapshot().focused.map(|focus| focus.title),
         Some("Second".into())
     );
 }
@@ -85,29 +72,25 @@ async fn same_window_title_change_emits_focus_event() {
 #[tokio::test]
 async fn clearing_focus_emits_an_explicit_clear() {
     let world = TestWorld::new();
-    let key = WindowKey { pid: 42, id: 7 };
-    let window = WorldWindow {
+    let focus = FocusSnapshot {
         app: "TestApp".into(),
         title: "TestTitle".into(),
-        pid: key.pid,
-        id: key.id,
+        pid: 42,
+        id: 7,
         display_id: None,
-        focused: true,
     };
-    world.set_snapshot(vec![window], Some(key));
+    world.set_focus(Some(focus));
     let mut cursor = world.subscribe();
 
-    world.set_snapshot(Vec::new(), None);
+    world.set_focus(None);
+
+    let status = world.status();
+    assert_eq!(status.windows_count, 0);
+    assert_eq!(status.focused, None);
 
     let deadline = tokio::time::Instant::now() + Duration::from_millis(50);
     assert_eq!(
         world.next_event_until(&mut cursor, deadline).await,
         Some(WorldEvent::FocusChanged(FocusChange::Cleared))
     );
-}
-
-#[test]
-#[should_panic(expected = "absent from the supplied snapshot")]
-fn focused_key_must_exist_in_test_snapshot() {
-    TestWorld::new().set_snapshot(Vec::new(), Some(WindowKey { pid: 42, id: 7 }));
 }

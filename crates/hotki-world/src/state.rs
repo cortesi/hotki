@@ -6,7 +6,7 @@ use tokio::time::Instant as TokioInstant;
 
 use crate::{
     Capabilities, DisplayFrame, DisplaysSnapshot, EventCursor, FocusChange, FocusSnapshot,
-    WindowKey, WorldEvent, WorldStatus, WorldView, WorldWindow,
+    WindowKey, WorldEvent, WorldSnapshotLite, WorldStatus, WorldView,
     events::{DEFAULT_EVENT_CAPACITY, EventHub as InternalHub},
 };
 
@@ -26,12 +26,10 @@ impl WorldCore {
 
 #[derive(Default, Clone)]
 struct WorldStateData {
-    snapshot: Vec<WorldWindow>,
-    focused: Option<WindowKey>,
-    focus: Option<FocusSnapshot>,
-    displays: DisplaysSnapshot,
+    snapshot: WorldSnapshotLite,
     capabilities: Capabilities,
-    status: WorldStatus,
+    last_tick_ms: u64,
+    current_poll_ms: u64,
 }
 
 #[derive(Default)]
@@ -40,28 +38,26 @@ pub(crate) struct WorldState {
 }
 
 impl WorldState {
-    pub(crate) fn snapshot(&self) -> Vec<WorldWindow> {
+    pub(crate) fn snapshot(&self) -> WorldSnapshotLite {
         self.data.read().snapshot.clone()
     }
 
-    pub(crate) fn focused(&self) -> Option<WindowKey> {
-        self.data.read().focused
-    }
-
-    pub(crate) fn focus_snapshot(&self) -> Option<FocusSnapshot> {
-        self.data.read().focus.clone()
-    }
-
-    pub(crate) fn capabilities(&self) -> Capabilities {
-        self.data.read().capabilities
-    }
-
     pub(crate) fn status(&self) -> WorldStatus {
-        self.data.read().status.clone()
-    }
-
-    pub(crate) fn displays(&self) -> DisplaysSnapshot {
-        self.data.read().displays.clone()
+        let data = self.data.read();
+        WorldStatus {
+            windows_count: if data.snapshot.focused.is_some() {
+                1
+            } else {
+                0
+            },
+            focused: data.snapshot.focused.as_ref().map(|focus| WindowKey {
+                pid: focus.pid,
+                id: focus.id,
+            }),
+            last_tick_ms: data.last_tick_ms,
+            current_poll_ms: data.current_poll_ms,
+            capabilities: data.capabilities,
+        }
     }
 
     pub(crate) fn apply_poll_update(
@@ -72,12 +68,12 @@ impl WorldState {
     ) -> WorldPollChanges {
         let mut data = self.data.write();
 
-        let displays_changed = data.displays != update.displays;
+        let displays_changed = data.snapshot.displays != update.displays;
         if displays_changed {
-            data.displays = update.displays;
+            data.snapshot.displays = update.displays;
         }
 
-        let focus_changed = if data.focused != update.focused || data.focus != update.focus {
+        let focus_changed = if data.snapshot.focused != update.focus {
             Some(
                 update
                     .focus
@@ -87,19 +83,11 @@ impl WorldState {
         } else {
             None
         };
-        data.focused = update.focused;
-        data.focus = update.focus;
-
-        if data.snapshot != update.snapshot {
-            data.snapshot = update.snapshot;
-        }
+        data.snapshot.focused = update.focus;
 
         data.capabilities = update.capabilities;
-        data.status.windows_count = data.snapshot.len();
-        data.status.focused = data.focused;
-        data.status.last_tick_ms = last_tick_ms;
-        data.status.current_poll_ms = current_poll_ms;
-        data.status.capabilities = update.capabilities;
+        data.last_tick_ms = last_tick_ms;
+        data.current_poll_ms = current_poll_ms;
 
         WorldPollChanges {
             displays_changed,
@@ -108,39 +96,33 @@ impl WorldState {
     }
 
     #[cfg(any(test, feature = "test-utils"))]
-    pub(crate) fn set_snapshot(
-        &self,
-        snapshot: Vec<WorldWindow>,
-        focused: Option<WindowKey>,
-    ) -> Option<FocusChange> {
-        let change = focus_change_for_snapshot(&snapshot, focused);
-        let focus = match &change {
-            FocusChange::Focused(focus) => Some(focus.clone()),
-            FocusChange::Cleared => None,
-        };
-        let changed = {
-            let mut data = self.data.write();
-            let changed = data.focused != focused || data.focus != focus;
-            data.snapshot = snapshot;
-            data.focused = focused;
-            data.focus = focus;
-            data.status.windows_count = data.snapshot.len();
-            data.status.focused = focused;
-            changed
-        };
-
-        changed.then_some(change)
+    pub(crate) fn set_focus(&self, focus: Option<FocusSnapshot>) -> Option<FocusChange> {
+        let mut data = self.data.write();
+        if data.snapshot.focused != focus {
+            let change = focus
+                .as_ref()
+                .cloned()
+                .map_or(FocusChange::Cleared, FocusChange::Focused);
+            data.snapshot.focused = focus;
+            Some(change)
+        } else {
+            None
+        }
     }
 
     #[cfg(any(test, feature = "test-utils"))]
-    pub(crate) fn set_displays(&self, displays: DisplaysSnapshot) {
-        self.data.write().displays = displays;
+    pub(crate) fn set_displays(&self, displays: DisplaysSnapshot) -> bool {
+        let mut data = self.data.write();
+        if data.snapshot.displays != displays {
+            data.snapshot.displays = displays;
+            true
+        } else {
+            false
+        }
     }
 }
 
 pub(crate) struct WorldPollUpdate {
-    pub(crate) snapshot: Vec<WorldWindow>,
-    pub(crate) focused: Option<WindowKey>,
     pub(crate) focus: Option<FocusSnapshot>,
     pub(crate) displays: DisplaysSnapshot,
     pub(crate) capabilities: Capabilities,
@@ -188,20 +170,8 @@ where
         self.core().hub.next_event_until(cursor, deadline).await
     }
 
-    fn snapshot(&self) -> Vec<WorldWindow> {
+    fn snapshot(&self) -> WorldSnapshotLite {
         self.core().state.snapshot()
-    }
-
-    fn focused(&self) -> Option<WindowKey> {
-        self.core().state.focused()
-    }
-
-    fn focus_snapshot(&self) -> Option<FocusSnapshot> {
-        self.core().state.focus_snapshot()
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        self.core().state.capabilities()
     }
 
     fn status(&self) -> WorldStatus {
@@ -212,27 +182,9 @@ where
         self.resolve_application_impl(app_name)
     }
 
-    fn displays(&self) -> DisplaysSnapshot {
-        self.core().state.displays()
-    }
-
     async fn refresh(&self) {
         self.refresh_impl().await;
     }
-}
-
-#[cfg(any(test, feature = "test-utils"))]
-fn focus_change_for_snapshot(snapshot: &[WorldWindow], focused: Option<WindowKey>) -> FocusChange {
-    let Some(key) = focused else {
-        return FocusChange::Cleared;
-    };
-
-    snapshot
-        .iter()
-        .find(|window| window.world_id() == key)
-        .map(crate::focus_snapshot)
-        .map(FocusChange::Focused)
-        .unwrap_or_else(|| panic!("focused key {key:?} is absent from the supplied snapshot"))
 }
 
 pub(crate) fn display_frame(id: u32, x: f32, y: f32, width: f32, height: f32) -> DisplayFrame {

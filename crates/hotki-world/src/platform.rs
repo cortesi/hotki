@@ -18,7 +18,7 @@ use objc2_foundation::NSString;
 use permissions::{accessibility_ok, input_monitoring_ok, screen_recording_ok};
 
 use crate::{
-    ApplicationResolution, Capabilities, DisplayFrame, DisplaysSnapshot,
+    ApplicationResolution, Capabilities, DisplayFrame, DisplaysSnapshot, FocusSnapshot,
     geometry::{display_for_rect, gather_displays},
     types::{RunningApplication, resolve_application},
 };
@@ -62,18 +62,8 @@ fn localized_name(name: &NSString) -> String {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct PlatformWindow {
-    pub(crate) app: String,
-    pub(crate) title: String,
-    pub(crate) pid: i32,
-    pub(crate) id: u32,
-    pub(crate) display_id: Option<u32>,
-}
-
-#[derive(Clone, Debug, Default)]
 pub(crate) struct PlatformSnapshot {
-    pub(crate) windows: Vec<PlatformWindow>,
-    pub(crate) focused: Option<PlatformWindow>,
+    pub(crate) focused: Option<FocusSnapshot>,
     pub(crate) displays: DisplaysSnapshot,
     pub(crate) capabilities: Capabilities,
 }
@@ -101,17 +91,14 @@ pub(crate) fn capture_platform_snapshot() -> PlatformSnapshot {
         displays.active = displays.displays.first().copied();
     }
 
-    let windows = focused.iter().cloned().collect();
-
     PlatformSnapshot {
-        windows,
         focused,
         displays,
         capabilities,
     }
 }
 
-fn active_window(displays: &[DisplayFrame]) -> Option<PlatformWindow> {
+fn active_window(displays: &[DisplayFrame]) -> Option<FocusSnapshot> {
     let options = kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements;
     let arr: CFArray = copy_window_info(options, kCGNullWindowID)?;
     // SAFETY: CoreGraphics exposes these constants as process-lifetime
@@ -153,11 +140,11 @@ fn active_window(displays: &[DisplayFrame]) -> Option<PlatformWindow> {
         let display_id = dict_value_rect(&dict, &key_bounds)
             .as_ref()
             .and_then(|rect| display_for_rect(rect, displays));
-        return Some(PlatformWindow {
+        return Some(FocusSnapshot {
+            id,
             app,
             title,
             pid,
-            id,
             display_id,
         });
     }

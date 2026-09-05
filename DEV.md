@@ -7,14 +7,16 @@
 
 ## Validation
 
-- Always run `ncode tidy` after changes, and fix all reported issues.
-- Run `cargo xtask luau` after changing config declarations, examples, or marked Markdown Luau
-  fences. It validates top-level examples, nested `config.luau` graphs, and complete documentation
-  entries; helper modules are checked through their entry graph rather than as roots.
+- Run `cargo xtask luau` to validate the Luau corpus: API declarations, embedded default and
+  example styles, top-level examples, nested `config.luau` graphs, documentation fences in
+  `README.md` and `CONFIG.md`, and screenshot fixtures. Alternatively run:
+  `cargo run --locked -p config --bin hotki-check-luau -- .`.
 - Run `cargo xtask edev` after changing `.edev.toml` or the app's package, binary, feature, flags,
-  or fixture config. `ncode tidy` includes the same check.
-- Run `ncode test` for the automated gate: Luau validation, Rust tests, and the native
-  smoketest.
+  or fixture config.
+- Run `ncode test` (or `cargo test --locked --all`) for the workspace Rust test suite.
+- Run `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` for
+  comprehensive linting across all feature configurations.
+- Format code with `cargo +nightly fmt --all` (or via `ncode tidy`).
 - For UI‑path changes, run: `cargo run --locked --bin smoketest -- all`.
 
 ## Eguidev Automation

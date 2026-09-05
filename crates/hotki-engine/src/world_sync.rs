@@ -132,7 +132,7 @@ impl Engine {
 
     pub(crate) async fn refresh_world_focus(&self) -> Result<()> {
         self.world.refresh().await;
-        let focus = self.world.focus_snapshot();
+        let focus = self.world.snapshot().focused;
         self.apply_world_focus_snapshot(focus).await
     }
 
@@ -153,7 +153,7 @@ impl Engine {
     }
 
     async fn refresh_displays_if_changed(&self, world: &Arc<dyn WorldView>) -> Result<()> {
-        let snapshot = world.displays();
+        let snapshot = world.snapshot().displays;
         {
             let cache = self.display_snapshot.lock().await;
             if *cache == snapshot {
@@ -193,7 +193,7 @@ mod tests {
     use std::{sync::Arc, time::Duration};
 
     use hotki_protocol::FocusSnapshot;
-    use hotki_world::{FocusChange, TestWorld, WindowKey, WorldEvent, WorldWindow};
+    use hotki_world::{FocusChange, TestWorld, WorldEvent};
     use tokio::sync::mpsc;
 
     use crate::{Engine, deps::MockHotkeyApi};
@@ -253,17 +253,13 @@ mod tests {
     #[tokio::test]
     async fn focus_events_apply_in_stream_order() {
         let world = Arc::new(TestWorld::new());
-        world.set_snapshot(
-            vec![WorldWindow {
-                app: "Seed".into(),
-                title: "Initial".into(),
-                pid: 1,
-                id: 1,
-                display_id: None,
-                focused: true,
-            }],
-            Some(WindowKey { pid: 1, id: 1 }),
-        );
+        world.set_focus(Some(FocusSnapshot {
+            app: "Seed".into(),
+            title: "Initial".into(),
+            pid: 1,
+            id: 1,
+            display_id: None,
+        }));
         let (tx, _rx) = mpsc::channel(128);
         let engine = Engine::new_with_api_and_world(
             Arc::new(MockHotkeyApi::new()),
