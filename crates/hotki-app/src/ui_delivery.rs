@@ -9,7 +9,7 @@ use std::{
     },
 };
 
-use hotki_protocol::MsgToUI;
+use hotki_protocol::{DeliveryClass, SnapshotKey};
 use parking_lot::{Condvar, Mutex, MutexGuard};
 
 use crate::app::{UiCommand, UiEvent};
@@ -90,12 +90,17 @@ impl PendingSnapshots {
     /// unchanged.
     fn replace(&mut self, entry: SequencedUiEvent) -> SnapshotReplacement {
         let slot = match &entry.event {
-            UiEvent::Message(MsgToUI::HudUpdate { .. }) => &mut self.hud,
-            UiEvent::Message(MsgToUI::SelectorUpdate(_) | MsgToUI::SelectorHide) => {
-                &mut self.selector
-            }
-            UiEvent::Message(MsgToUI::Heartbeat(_)) => &mut self.heartbeat,
-            UiEvent::Message(MsgToUI::World(_)) => &mut self.world,
+            UiEvent::Message(message) => match message.delivery_class() {
+                DeliveryClass::Snapshot(key) => match key {
+                    SnapshotKey::Hud => &mut self.hud,
+                    SnapshotKey::Selector => &mut self.selector,
+                    SnapshotKey::Heartbeat => &mut self.heartbeat,
+                    SnapshotKey::World => &mut self.world,
+                },
+                DeliveryClass::Ordered | DeliveryClass::DroppableLog => {
+                    return SnapshotReplacement::Ordered(entry);
+                }
+            },
             UiEvent::Command(UiCommand::SetRuntimeHealth(_)) => &mut self.runtime_health,
             UiEvent::Command(UiCommand::SetServerBindings(_)) => &mut self.binding_health,
             UiEvent::Command(UiCommand::SetPermissionStatusOverride(_)) => {
@@ -218,7 +223,8 @@ impl UiDeliveryTx {
         };
 
         let pending_count = state.snapshots.len();
-        if matches!(&entry.event, UiEvent::Message(MsgToUI::Log { .. }))
+        if matches!(&entry.event, UiEvent::Message(message)
+            if message.delivery_class() == DeliveryClass::DroppableLog)
             && state.ordered.len() + pending_count >= UI_ORDERED_CAPACITY
         {
             state.stats.dropped_logs += 1;
@@ -309,7 +315,7 @@ pub fn ui_delivery_channel() -> (UiDeliveryTx, UiDeliveryRx) {
 
 #[cfg(test)]
 mod tests {
-    use hotki_protocol::{DisplaysSnapshot, HudRow, HudState, Style, Toggle};
+    use hotki_protocol::{DisplaysSnapshot, HudRow, HudState, MsgToUI, Style, Toggle};
     use mac_keycode::Chord;
 
     use super::*;

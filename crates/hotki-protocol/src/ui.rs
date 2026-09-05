@@ -148,3 +148,123 @@ pub enum MsgToUI {
     /// World service streaming event.
     World(WorldStreamMsg),
 }
+
+/// Delivery policy shared by client and UI queues.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryClass {
+    /// Retain the message in the ordered lane.
+    Ordered,
+    /// Drop the log if the ordered lane has no capacity.
+    DroppableLog,
+    /// Replace the pending snapshot with the same key.
+    Snapshot(SnapshotKey),
+}
+
+/// Identity of a replaceable protocol snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotKey {
+    /// HUD content and display geometry.
+    Hud,
+    /// Selector contents or hidden state.
+    Selector,
+    /// Server heartbeat and input health.
+    Heartbeat,
+    /// Current world state.
+    World,
+}
+
+impl MsgToUI {
+    /// Return this message's queue delivery policy without changing its wire
+    /// format.
+    pub fn delivery_class(&self) -> DeliveryClass {
+        match self {
+            Self::HudUpdate { .. } => DeliveryClass::Snapshot(SnapshotKey::Hud),
+            Self::SelectorUpdate(_) | Self::SelectorHide => {
+                DeliveryClass::Snapshot(SnapshotKey::Selector)
+            }
+            Self::Heartbeat(_) => DeliveryClass::Snapshot(SnapshotKey::Heartbeat),
+            Self::World(_) => DeliveryClass::Snapshot(SnapshotKey::World),
+            Self::Log { .. } => DeliveryClass::DroppableLog,
+            Self::HudKeyState { .. }
+            | Self::Notify { .. }
+            | Self::ClearNotifications
+            | Self::ShowMainWindow(_) => DeliveryClass::Ordered,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_message_has_a_delivery_class() {
+        let cases = [
+            (
+                MsgToUI::HudKeyState {
+                    chord: Chord::parse("a").expect("test chord"),
+                    pressed: true,
+                },
+                DeliveryClass::Ordered,
+            ),
+            (
+                MsgToUI::HudUpdate {
+                    hud: Box::new(HudState {
+                        visible: false,
+                        rows: Vec::new(),
+                        depth: 0,
+                        breadcrumbs: Vec::new(),
+                        style: Style::default(),
+                        capture: false,
+                    }),
+                    displays: DisplaysSnapshot::default(),
+                },
+                DeliveryClass::Snapshot(SnapshotKey::Hud),
+            ),
+            (
+                MsgToUI::SelectorUpdate(SelectorSnapshot {
+                    title: String::new(),
+                    placeholder: String::new(),
+                    query: String::new(),
+                    items: Vec::new(),
+                    selected: 0,
+                    total_matches: 0,
+                }),
+                DeliveryClass::Snapshot(SnapshotKey::Selector),
+            ),
+            (
+                MsgToUI::SelectorHide,
+                DeliveryClass::Snapshot(SnapshotKey::Selector),
+            ),
+            (
+                MsgToUI::Notify {
+                    kind: NotifyKind::Info,
+                    title: String::new(),
+                    text: String::new(),
+                },
+                DeliveryClass::Ordered,
+            ),
+            (MsgToUI::ClearNotifications, DeliveryClass::Ordered),
+            (MsgToUI::ShowMainWindow(Toggle::On), DeliveryClass::Ordered),
+            (
+                MsgToUI::Log {
+                    level: String::new(),
+                    target: String::new(),
+                    message: String::new(),
+                },
+                DeliveryClass::DroppableLog,
+            ),
+            (
+                MsgToUI::Heartbeat(crate::Heartbeat::new(0, crate::InputHealth::default())),
+                DeliveryClass::Snapshot(SnapshotKey::Heartbeat),
+            ),
+            (
+                MsgToUI::World(WorldStreamMsg::FocusChanged(None)),
+                DeliveryClass::Snapshot(SnapshotKey::World),
+            ),
+        ];
+        for (message, expected) in cases {
+            assert_eq!(message.delivery_class(), expected, "{message:?}");
+        }
+    }
+}

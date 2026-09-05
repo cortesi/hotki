@@ -173,11 +173,13 @@ impl Engine {
         hud: hotki_protocol::HudState,
         snapshot: DisplaysSnapshot,
     ) -> Result<()> {
-        {
-            let mut cache = self.display_snapshot.lock().await;
-            *cache = snapshot.clone();
-        }
-        self.notifier.send_hud_update(hud, snapshot)?;
+        let mut cache = self.display_snapshot.lock().await;
+        let permit = self.notifier.reserve_ui()?;
+        *cache = snapshot.clone();
+        permit.send(hotki_protocol::MsgToUI::HudUpdate {
+            hud: Box::new(hud),
+            displays: snapshot,
+        });
         Ok(())
     }
 
@@ -195,6 +197,58 @@ mod tests {
     use tokio::sync::mpsc;
 
     use crate::{Engine, deps::MockHotkeyApi};
+
+    #[tokio::test]
+    async fn display_publication_retries_after_full_channel() {
+        let (tx, mut rx) = mpsc::channel(1);
+        let engine = Engine::build(
+            Arc::new(MockHotkeyApi::new()),
+            tx.clone(),
+            false,
+            false,
+            Arc::new(TestWorld::new()),
+        );
+        let snapshot = hotki_protocol::DisplaysSnapshot {
+            global_top: 900.0,
+            ..Default::default()
+        };
+        let hud = crate::refresh::hud_state_for_ui_from_state(&*engine.runtime.lock().await);
+        tx.try_send(hotki_protocol::MsgToUI::SelectorHide)
+            .expect("fill channel");
+
+        assert!(
+            engine
+                .publish_hud_with_displays(hud.clone(), snapshot.clone())
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            *engine.display_snapshot.lock().await,
+            hotki_protocol::DisplaysSnapshot::default()
+        );
+        rx.try_recv().expect("drain channel");
+        engine
+            .publish_hud_with_displays(hud.clone(), snapshot.clone())
+            .await
+            .expect("retry publication");
+        assert_eq!(*engine.display_snapshot.lock().await, snapshot);
+        assert!(
+            matches!(rx.try_recv(), Ok(hotki_protocol::MsgToUI::HudUpdate { displays, .. }) if displays == snapshot)
+        );
+
+        drop(rx);
+        let changed = hotki_protocol::DisplaysSnapshot {
+            global_top: 1000.0,
+            ..Default::default()
+        };
+        assert!(
+            engine
+                .publish_hud_with_displays(hud, changed)
+                .await
+                .is_err()
+        );
+        assert_eq!(*engine.display_snapshot.lock().await, snapshot);
+    }
 
     #[tokio::test]
     async fn focus_events_apply_in_stream_order() {

@@ -10,7 +10,7 @@ use std::{
 
 use async_trait::async_trait;
 use hotki_protocol::{
-    MsgToUI,
+    DeliveryClass, MsgToUI, SnapshotKey,
     rpc::{
         HotkeyMethod, HotkeyNotification, InjectKeyReq, InjectKind, ServerStatusLite,
         WorldSnapshotLite, decode_rpc_failure,
@@ -62,13 +62,12 @@ struct PendingSnapshots {
 }
 
 impl PendingSnapshots {
-    fn slot(&mut self, entry: &DeliveryEntry) -> Option<&mut Option<DeliveryEntry>> {
-        match &entry.message {
-            MsgToUI::HudUpdate { .. } => Some(&mut self.hud),
-            MsgToUI::SelectorUpdate(_) | MsgToUI::SelectorHide => Some(&mut self.selector),
-            MsgToUI::Heartbeat(_) => Some(&mut self.heartbeat),
-            MsgToUI::World(_) => Some(&mut self.world),
-            _ => None,
+    fn slot(&mut self, key: SnapshotKey) -> &mut Option<DeliveryEntry> {
+        match key {
+            SnapshotKey::Hud => &mut self.hud,
+            SnapshotKey::Selector => &mut self.selector,
+            SnapshotKey::Heartbeat => &mut self.heartbeat,
+            SnapshotKey::World => &mut self.world,
         }
     }
 
@@ -126,23 +125,14 @@ enum DeliveryOutcome {
 
 impl EventDeliveryTx {
     async fn send(&self, message: MsgToUI) -> DeliveryOutcome {
-        let snapshot = matches!(
-            &message,
-            MsgToUI::HudUpdate { .. }
-                | MsgToUI::SelectorUpdate(_)
-                | MsgToUI::SelectorHide
-                | MsgToUI::Heartbeat(_)
-                | MsgToUI::World(_)
-        );
-        if snapshot {
+        let class = message.delivery_class();
+        if let DeliveryClass::Snapshot(key) = class {
             let entry = DeliveryEntry {
                 sequence: self.next_sequence.fetch_add(1, Ordering::Relaxed),
                 message,
             };
             let mut snapshots = self.snapshots.lock();
-            let slot = snapshots
-                .slot(&entry)
-                .expect("snapshot message has a delivery slot");
+            let slot = snapshots.slot(key);
             let coalesced = slot.replace(entry).is_some();
             if coalesced {
                 self.counters
@@ -158,7 +148,7 @@ impl EventDeliveryTx {
             };
         }
 
-        if matches!(&message, MsgToUI::Log { .. }) {
+        if class == DeliveryClass::DroppableLog {
             return match self.ordered.try_reserve() {
                 Ok(permit) => {
                     permit.send(DeliveryEntry {
@@ -652,6 +642,24 @@ mod tests {
         assert!(
             matches!(rx.try_recv(), Ok(Some(MsgToUI::Heartbeat(heartbeat))) if heartbeat.sent_at_ms == 1)
         );
+    }
+
+    #[tokio::test]
+    async fn client_delivery_coalesces_across_ordered_events() {
+        let (tx, mut rx) = event_delivery_channel();
+        tx.send(MsgToUI::SelectorHide).await;
+        tx.send(MsgToUI::ClearNotifications).await;
+        assert!(matches!(
+            tx.send(MsgToUI::SelectorHide).await,
+            DeliveryOutcome::Coalesced
+        ));
+
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Some(MsgToUI::ClearNotifications))
+        ));
+        assert!(matches!(rx.try_recv(), Ok(Some(MsgToUI::SelectorHide))));
+        assert!(matches!(rx.try_recv(), Ok(None)));
     }
 
     fn tmp_socket_path() -> PathBuf {

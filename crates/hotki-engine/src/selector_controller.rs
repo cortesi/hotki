@@ -162,27 +162,23 @@ impl<'a> SelectorController<'a> {
 
         let result = {
             let mut cfg_guard = self.engine.config.lock().await;
-            let Some(cfg) = cfg_guard.as_mut() else {
-                tracing::trace!("No dynamic config loaded; ignoring selector close");
-                self.engine.rebind_and_refresh(focus).await?;
-                return Ok(());
-            };
-            execute_selector_close(cfg, &close)
+            cfg_guard
+                .as_mut()
+                .map(|cfg| execute_selector_close(cfg, &close))
         };
 
-        let result = match result {
-            Ok(result) => result,
-            Err(err) => {
-                self.engine.notifier.send_error("Selector", err.pretty())?;
-                self.engine.rebind_and_refresh(focus).await?;
-                return Ok(());
+        match result {
+            Some(Ok(result)) => {
+                let _outcome_ignored = self
+                    .engine
+                    .apply_effects(identifier, result.effects, close.ctx)
+                    .await?;
             }
-        };
-
-        let _outcome_ignored = self
-            .engine
-            .apply_effects(identifier, result.effects, close.ctx)
-            .await?;
+            Some(Err(err)) => {
+                self.engine.notifier.send_error("Selector", err.pretty())?;
+            }
+            None => tracing::trace!("No dynamic config loaded; ignoring selector close"),
+        }
         self.engine.rebind_and_refresh(focus).await
     }
 }
@@ -226,5 +222,91 @@ fn selector_noop_result() -> dyn_engine::HandlerResult {
     dyn_engine::HandlerResult {
         effects: Vec::new(),
         stay: true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, time::Duration};
+
+    use hotki_protocol::MsgToUI;
+
+    use super::*;
+    use crate::{deps::MockHotkeyApi, test_support::write_test_config};
+
+    async fn close_selector_case(remove_config: bool) {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+        let engine = Engine::build(
+            Arc::new(MockHotkeyApi::new()),
+            tx,
+            false,
+            false,
+            Arc::new(hotki_world::TestWorld::new()),
+        );
+        let path = write_test_config(
+            r#"
+            return function(menu)
+                menu:bind("a", "pick", function(ctx)
+                    ctx:select({
+                        items = { "Alpha" },
+                        on_select = function() end,
+                        on_cancel = function() error("close callback failed") end,
+                    })
+                end)
+            end
+        "#,
+        );
+        engine
+            .set_config_path(path.clone())
+            .await
+            .expect("install config");
+        fs::remove_file(path).expect("remove test config");
+        let id = engine
+            .resolve_id_for_ident("a")
+            .await
+            .expect("selector binding");
+        engine
+            .dispatch(id, mac_hotkey::EventKind::KeyDown, false)
+            .await
+            .expect("open selector");
+        while rx.try_recv().is_ok() {}
+        let retained_config = if remove_config {
+            engine.config.lock().await.take()
+        } else {
+            None
+        };
+
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            SelectorController::new(&engine).handle_input(
+                &mac_keycode::Chord::parse("escape").expect("escape"),
+                "escape",
+                &None,
+            ),
+        )
+        .await
+        .expect("selector close must release config lock")
+        .expect("close selector");
+
+        assert!(matches!(rx.try_recv(), Ok(MsgToUI::SelectorHide)));
+        if !remove_config {
+            assert!(
+                matches!(rx.try_recv(), Ok(MsgToUI::Notify { title, text, .. })
+                if title == "Selector" && text.contains("close callback failed"))
+            );
+        }
+        assert!(matches!(rx.try_recv(), Ok(MsgToUI::HudUpdate { .. })));
+        assert!(engine.runtime.lock().await.selector.is_none());
+        drop(retained_config);
+    }
+
+    #[tokio::test]
+    async fn selector_close_without_config_finishes_refresh() {
+        close_selector_case(true).await;
+    }
+
+    #[tokio::test]
+    async fn selector_callback_error_reports_then_refreshes() {
+        close_selector_case(false).await;
     }
 }

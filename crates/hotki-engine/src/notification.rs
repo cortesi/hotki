@@ -1,4 +1,4 @@
-use hotki_protocol::{DisplaysSnapshot, MsgToUI, NotifyKind};
+use hotki_protocol::{MsgToUI, NotifyKind};
 use tokio::sync::mpsc::{Permit, Sender};
 
 use crate::{Error, Result};
@@ -13,20 +13,6 @@ impl NotificationDispatcher {
     /// Create a new dispatcher from a UI message channel.
     pub fn new(tx: Sender<MsgToUI>) -> Self {
         Self { tx }
-    }
-
-    /// Send a HUD update with the current rendered HUD state.
-    pub fn send_hud_update(
-        &self,
-        hud: hotki_protocol::HudState,
-        displays: DisplaysSnapshot,
-    ) -> Result<()> {
-        self.tx
-            .try_send(MsgToUI::HudUpdate {
-                hud: Box::new(hud),
-                displays,
-            })
-            .map_err(|_| Error::ChannelClosed)
     }
 
     /// Reserve capacity for a UI message without publishing it yet.

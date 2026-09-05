@@ -26,8 +26,8 @@ pub use style::{
     NotifyWindowStyle, Offset, Pos, SelectorStyle, Style,
 };
 pub use ui::{
-    HudRow, HudState, MsgToUI, NotifyKind, SelectorItemSnapshot, SelectorSnapshot, Toggle,
-    WorldStreamMsg,
+    DeliveryClass, HudRow, HudState, MsgToUI, NotifyKind, SelectorItemSnapshot, SelectorSnapshot,
+    SnapshotKey, Toggle, WorldStreamMsg,
 };
 
 /// IPC-related helpers: channel aliases and message codec.
