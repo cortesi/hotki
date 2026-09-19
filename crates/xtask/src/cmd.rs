@@ -6,7 +6,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use crate::{Error, Result};
+use crate::{Error, Result, cargo_env};
 
 /// Output handling mode for spawned commands.
 #[derive(Clone, Copy, Debug)]
@@ -23,7 +23,11 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let mut command = Command::new(program);
+    let mut command = if matches!(program, "cargo" | "ncode" | "edev" | "canopyctl") {
+        cargo_env::command(program)
+    } else {
+        Command::new(program)
+    };
     command.args(args).current_dir(cwd);
     if matches!(output, OutputMode::Quiet) {
         command.stdout(Stdio::null()).stderr(Stdio::null());

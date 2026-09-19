@@ -1,11 +1,11 @@
 //! Eguidev launch-target validation.
 
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 use serde_json::Value as JsonValue;
 use toml::Value as TomlValue;
 
-use crate::{Error, Result};
+use crate::{Error, Result, cargo_env};
 
 /// Canonical Eguidev app command.
 const EXPECTED_COMMAND: &[&str] = &[
@@ -79,7 +79,7 @@ fn app_command(source: &str) -> Result<Vec<String>> {
 
 /// Confirm Cargo still resolves the package, feature, and binary target.
 fn validate_app_target(root_dir: &Path) -> Result<()> {
-    let output = Command::new("cargo")
+    let output = cargo_env::command("cargo")
         .args(["metadata", "--locked", "--no-deps", "--format-version", "1"])
         .current_dir(root_dir)
         .output()

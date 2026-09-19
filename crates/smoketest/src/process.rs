@@ -9,7 +9,10 @@ use std::{
 
 use parking_lot::Mutex;
 
-use crate::error::{Error, Result};
+use crate::{
+    cargo_env,
+    error::{Error, Result},
+};
 
 /// Global registry of helper process IDs for best-effort cleanup.
 static PROCESS_REGISTRY: OnceLock<Mutex<HashSet<i32>>> = OnceLock::new();
@@ -149,7 +152,7 @@ pub fn spawn_managed(mut cmd: Command) -> Result<ManagedChild> {
 /// Ask Cargo to build the current hotki app and report its diagnostics
 /// directly.
 pub fn build_hotki_app() -> Result<()> {
-    let mut command = Command::new("cargo");
+    let mut command = cargo_env::command("cargo");
     command.args(["build", "--locked", "-p", "hotki-app", "--bin", "hotki-app"]);
     if !cfg!(debug_assertions) {
         command.arg("--release");

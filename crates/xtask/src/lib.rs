@@ -1,6 +1,8 @@
 #![warn(missing_docs)]
 //! Internal build and development tasks for the Hotki workspace.
 
+mod cargo_env;
+
 use clap::{Parser, Subcommand};
 
 /// Atomic publication helpers shared by install and screenshot tasks.

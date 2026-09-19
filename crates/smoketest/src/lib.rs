@@ -1,6 +1,8 @@
 #![warn(missing_docs)]
 //! Shared ownership harness for launched Hotki app sessions.
 
+mod cargo_env;
+
 /// Deadline and pacing configuration shared by harness consumers.
 pub mod config;
 /// Harness error types.
