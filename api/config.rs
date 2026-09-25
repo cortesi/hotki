@@ -21,6 +21,9 @@ pub use hotki_protocol::{NotifyKind, Toggle};
 use mac_keycode::Chord;
 use serde_core::{de::Deserialize, ser::Serialize};
 pub use types::{FontWeight, NotifyPos, NotifyTheme, NotifyWindowStyle, Offset, Pos};
+/// Name of the optional style override searched next to `config.luau`.
+pub const STYLE_FILE_NAME: &str = "style.luau";
+
 /// Actions that can be triggered by hotkeys
 #[derive(Clone, Debug, Deserialize<'de>, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -275,9 +278,6 @@ pub fn resolve_config_path(explicit: Option<&Path>) -> Result<PathBuf, Error>;
 
 /// Resolve the effective style for a config path by looking for a sibling `style.luau`.
 pub fn resolve_style(config_path: &Path) -> Result<ResolvedStyle, Error>;
-
-/// Name of the optional style override searched next to `config.luau`.
-pub const STYLE_FILE_NAME: &str = "style.luau";
 
 pub mod runtime {
     //! Engine-facing retained configuration runtime.

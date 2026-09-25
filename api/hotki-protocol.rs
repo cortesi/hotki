@@ -605,6 +605,10 @@ pub enum WorldStreamMsg {
 pub mod ipc {
     //! IPC-related helpers: channel aliases and message codec.
 
+    /// Default capacity for the bounded UI event pipeline.
+    /// Large enough to absorb short spikes without unbounded growth.
+    pub const DEFAULT_UI_CHANNEL_CAPACITY: usize = 10_000;
+
     /// Tokio bounded receiver for UI messages.
     pub type UiRx = Receiver<MsgToUI>;
 
@@ -614,10 +618,6 @@ pub mod ipc {
     /// Create the standard bounded UI channel (sender, receiver).
     pub fn ui_channel() -> (UiTx, UiRx);
 
-    /// Default capacity for the bounded UI event pipeline.
-    /// Large enough to absorb short spikes without unbounded growth.
-    pub const DEFAULT_UI_CHANNEL_CAPACITY: usize = 10_000;
-
     pub mod heartbeat {
         //! Heartbeat tuning parameters shared by client and server.
         //!
@@ -625,17 +625,17 @@ pub mod ipc {
         //! - `timeout()` is how long the client waits without receiving any message
         //!   (including heartbeat) before assuming the server is gone.
 
-        /// Convenience accessor for the interval as a `Duration`.
-        pub fn interval() -> Duration;
-
-        /// Convenience accessor for the timeout as a `Duration`.
-        pub fn timeout() -> Duration;
-
         /// Default server→client heartbeat interval.
         pub const INTERVAL_MS: u64 = 500;
 
         /// Default client tolerance before declaring the server dead.
         pub const TIMEOUT_MS: u64 = 2_000;
+
+        /// Convenience accessor for the interval as a `Duration`.
+        pub fn interval() -> Duration;
+
+        /// Convenience accessor for the timeout as a `Duration`.
+        pub fn timeout() -> Duration;
     }
 }
 

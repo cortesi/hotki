@@ -26,6 +26,15 @@ pub mod config {
     //! Deadline and pacing configuration shared by harness consumers.
     //! Configuration constants and defaults for smoketests.
 
+    /// Default wall-clock budget for one smoketest case.
+    pub const DEFAULT_RUN_BUDGET_MS: u64 = 10_000;
+
+    /// Default connection retry pacing.
+    pub const RETRY: Retry = _;
+
+    /// Default warning overlay geometry and timing.
+    pub const WARN_OVERLAY: WarnOverlayConfig = _;
+
     /// Connection retry tuning.
     #[derive(Clone, Copy, Debug)]
     pub struct Retry {
@@ -74,15 +83,6 @@ pub mod config {
 
     /// Convert milliseconds to `Duration`.
     pub const fn ms(millis: u64) -> Duration;
-
-    /// Default wall-clock budget for one smoketest case.
-    pub const DEFAULT_RUN_BUDGET_MS: u64 = 10_000;
-
-    /// Default connection retry pacing.
-    pub const RETRY: Retry = _;
-
-    /// Default warning overlay geometry and timing.
-    pub const WARN_OVERLAY: WarnOverlayConfig = _;
 }
 
 pub mod error {

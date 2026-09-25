@@ -31,6 +31,12 @@ use std::fmt::{Debug, Display};
 use crossbeam_channel::Receiver;
 use mac_keycode::Chord;
 
+/// Tag value used to mark injected events so our taps can ignore them.
+///
+/// This is 'hotk' in ASCII bytes: 0x68 0x6f 0x74 0x6b -> 1752468299.
+/// Events are tagged in the `EventSourceUserData` field.
+pub const HOTK_TAG: i64 = 1_752_468_299;
+
 /// A guard which disables capture-all when dropped.
 pub struct CaptureGuard {/* private fields */}
 
@@ -238,9 +244,3 @@ pub enum TapMode {
     /// Events can only arrive through the explicit injection API.
     InjectionOnly,
 }
-
-/// Tag value used to mark injected events so our taps can ignore them.
-///
-/// This is 'hotk' in ASCII bytes: 0x68 0x6f 0x74 0x6b -> 1752468299.
-/// Events are tagged in the `EventSourceUserData` field.
-pub const HOTK_TAG: i64 = 1_752_468_299;
