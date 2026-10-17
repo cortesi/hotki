@@ -10,7 +10,7 @@ use crate::{
     events::{DEFAULT_EVENT_CAPACITY, EventHub as InternalHub},
 };
 
-pub(crate) struct WorldCore {
+pub struct WorldCore {
     pub(crate) state: Arc<WorldState>,
     pub(crate) hub: Arc<InternalHub>,
 }
@@ -33,7 +33,7 @@ struct WorldStateData {
 }
 
 #[derive(Default)]
-pub(crate) struct WorldState {
+pub struct WorldState {
     data: RwLock<WorldStateData>,
 }
 
@@ -122,13 +122,13 @@ impl WorldState {
     }
 }
 
-pub(crate) struct WorldPollUpdate {
+pub struct WorldPollUpdate {
     pub(crate) focus: Option<FocusSnapshot>,
     pub(crate) displays: DisplaysSnapshot,
     pub(crate) capabilities: Capabilities,
 }
 
-pub(crate) struct WorldPollChanges {
+pub struct WorldPollChanges {
     pub(crate) displays_changed: bool,
     pub(crate) focus_changed: Option<FocusChange>,
 }
@@ -145,7 +145,7 @@ impl WorldPollChanges {
 }
 
 #[async_trait]
-pub(crate) trait CoreWorldView {
+pub trait CoreWorldView {
     fn core(&self) -> &Arc<WorldCore>;
 
     fn resolve_application_impl(&self, app_name: &str) -> crate::ApplicationResolution;
@@ -187,7 +187,7 @@ where
     }
 }
 
-pub(crate) fn display_frame(id: u32, x: f32, y: f32, width: f32, height: f32) -> DisplayFrame {
+pub fn display_frame(id: u32, x: f32, y: f32, width: f32, height: f32) -> DisplayFrame {
     DisplayFrame {
         id,
         x,

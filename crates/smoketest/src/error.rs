@@ -15,13 +15,6 @@ pub enum Error {
     #[error("failed to launch hotki: {0}")]
     SpawnFailed(String),
 
-    /// HUD did not become visible within the timeout period.
-    #[error("HUD did not appear within {timeout_ms} ms (no HudUpdate depth>0)")]
-    HudNotVisible {
-        /// Timeout in milliseconds
-        timeout_ms: u64,
-    },
-
     /// MRPC driver operations failed while interacting with hotki-server.
     #[error("RPC driver failure: {0}")]
     RpcDriver(#[from] DriverError),
@@ -45,11 +38,6 @@ pub fn print_hints(err: &Error) {
             eprintln!(
                 "hint: run the smoketest through Cargo so it builds the matching hotki-app profile"
             );
-        }
-        Error::HudNotVisible { .. } => {
-            eprintln!("hint: we inject the activation chord via RPC");
-            eprintln!("      check that the server started (use --debug) and bindings are ready");
-            eprintln!("      also ensure Accessibility is granted for best reliability");
         }
         Error::SpawnFailed(_) | Error::Io(_) | Error::InvalidState(_) => {
             // No specific hints for these errors
@@ -108,7 +96,7 @@ pub fn print_hints(err: &Error) {
                 DriverError::ServerRpcFailure { failure } => {
                     eprintln!(
                         "      server RPC returned {}; inspect hotki logs for context: {}",
-                        failure.code, failure.payload.message
+                        failure.code, failure.message
                     );
                 }
             }

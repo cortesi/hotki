@@ -53,26 +53,20 @@ impl RunBudget {
         Some(millis.max(1))
     }
 
+    /// Elapsed time in milliseconds since budget accounting began.
+    pub fn elapsed_ms(self) -> u64 {
+        self.started_at
+            .elapsed()
+            .as_millis()
+            .try_into()
+            .unwrap_or(u64::MAX)
+    }
+
     /// Whether the configured deadline has elapsed.
     pub fn is_expired(self) -> bool {
         Instant::now() >= self.deadline
     }
 }
-
-/// Input-event pacing constants.
-#[derive(Debug, Clone, Copy)]
-pub struct InputDelays {
-    /// Polling interval for checking conditions.
-    pub poll_interval_ms: u64,
-    /// Delay between retry attempts.
-    pub retry_delay_ms: u64,
-}
-
-/// Default input-event timings.
-pub const INPUT_DELAYS: InputDelays = InputDelays {
-    poll_interval_ms: 5,
-    retry_delay_ms: 30,
-};
 
 /// Connection retry tuning.
 #[derive(Debug, Clone, Copy)]

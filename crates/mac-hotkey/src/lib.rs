@@ -18,8 +18,12 @@
 //!   suspension remains intercepted through repeat and release so it cannot
 //!   leak a partial keystroke. Some system-reserved shortcuts may not be
 //!   interceptable.
-#![warn(missing_docs)]
-#![warn(unsafe_op_in_unsafe_fn)]
+#![allow(
+    clippy::missing_docs_in_private_items,
+    clippy::absolute_paths,
+    clippy::let_underscore_must_use,
+    clippy::needless_pass_by_value
+)]
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,

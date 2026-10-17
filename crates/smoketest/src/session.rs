@@ -7,7 +7,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use hotki_protocol::NotifyKind;
+use hotki_protocol::{MsgToUI, NotifyKind};
 use logging as logshared;
 use socket2::{Domain, SockAddr, Socket, Type};
 use tracing::debug;
@@ -95,14 +95,8 @@ impl HotkiSession {
 
         let mut child = process::spawn_managed(cmd)?;
         let driver_result = (|| -> Result<ServerDriver> {
-            let mut driver = ServerDriver::new(socket_path_for_pid(child.pid as u32))?;
-            let readiness_ms = run_budget.remaining_ms().ok_or_else(|| {
-                Error::InvalidState(format!(
-                    "run budget exhausted before server readiness ({} ms total)",
-                    run_budget.total_ms()
-                ))
-            })?;
-            driver.ensure_ready(readiness_ms)?;
+            let mut driver = ServerDriver::new(socket_path_for_pid(child.pid as u32), run_budget)?;
+            driver.ensure_ready()?;
             Ok(driver)
         })();
         let driver = match driver_result {
@@ -139,7 +133,22 @@ impl HotkiSession {
 
     /// Return PID-scoped native window operations for this app process.
     pub fn windows(&self) -> OwnedWindows {
-        OwnedWindows::new(self.pid())
+        OwnedWindows::new(self.pid(), self.run_budget)
+    }
+
+    /// Activate the HUD and require both a visible protocol snapshot and
+    /// PID-owned window.
+    pub fn activate_hud(&mut self, ident: &str) -> Result<()> {
+        self.driver.wait_for_idents(&[ident])?;
+        let cursor = self.driver.event_cursor()?;
+        self.driver.inject_key(ident)?;
+        self.driver.wait_for_message_since(
+            cursor,
+            |message| matches!(message, MsgToUI::HudUpdate { hud, .. } if hud.visible),
+        )?;
+        self.windows().wait_for_title("Hotki HUD")?;
+        self.wait_for_hud_frame()?;
+        Ok(())
     }
 
     /// Wait until the app confirms that a visible HUD state survived a rendered

@@ -1,4 +1,3 @@
-#![deny(clippy::disallowed_methods)]
 //! Command-line entrypoint for Hotki tooling.
 
 use std::{
@@ -8,8 +7,8 @@ use std::{
 
 use clap::{Parser, Subcommand, ValueEnum};
 use config::{
-    LuauApiSurface, StyleResolver, check_luau_config, default_style_source, luau_api_markdown,
-    luau_api_text, resolve_config_path,
+    LuauApiSurface, ResolvedStyle, Style, StyleProvenance, check_luau_config, luau_api_markdown,
+    luau_api_text, resolve_config_path, resolve_style,
 };
 use tracing_subscriber::{fmt, prelude::*};
 
@@ -150,14 +149,21 @@ fn run_check_command(path: Option<&str>, cli_config: Option<&Path>, dump: bool) 
     if dump {
         dump_resolved_style(&report.resolved_style);
     } else {
-        println!("OK (modules: {}, style: {})", report.modules, report.style);
+        let style = matches!(
+            report.resolved_style.provenance,
+            StyleProvenance::Override { .. }
+        );
+        println!("OK (modules: {}, style: {})", report.modules, style);
     }
 }
 
-/// Dump the embedded default style source or the resolved effective style.
+/// Dump the default style or the resolved effective style.
 fn run_style_command(path: Option<&str>, cli_config: Option<&Path>, default: bool) {
     if default {
-        print!("{}", default_style_source());
+        dump_resolved_style(&ResolvedStyle {
+            style: Style::default(),
+            provenance: StyleProvenance::DefaultOnly,
+        });
         return;
     }
     let resolved = resolve_cli_config_path(path, cli_config);
@@ -178,7 +184,7 @@ fn resolve_cli_config_path(path: Option<&str>, cli_config: Option<&Path>) -> Pat
 
 /// Dump the resolved style for a validated config.
 fn dump_config_style(resolved: &Path) {
-    match StyleResolver::from_config_path(resolved).and_then(|resolver| resolver.resolve()) {
+    match resolve_style(resolved) {
         Ok(style) => dump_resolved_style(&style),
         Err(e) => {
             eprintln!("{}", e.pretty());

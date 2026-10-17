@@ -16,7 +16,6 @@
 //! - Never hold any lock across network or file I/O; clone snapshots first.
 
 mod events;
-mod rpc;
 mod workers;
 
 use std::{
@@ -31,13 +30,11 @@ use std::{
 use async_trait::async_trait;
 use events::EventPipeline;
 use hotki_engine::Engine;
-use hotki_protocol::rpc::{HotkeyMethod, RpcErrorCode, RpcFailure, ServerStatusLite};
-use mrpc::{Connection as MrpcConnection, RpcError, RpcSender, Value};
-pub(crate) use rpc::dec_inject_key_param;
-use rpc::{
-    enc_server_status, enc_world_snapshot, enc_world_status, inject_kind_to_event, string_param,
-    typed_err,
+use hotki_protocol::rpc::{
+    HotkeyRequest, InjectKeyReq, InjectKind, RpcErrorCode, RpcFailure, ServerStatusLite,
+    WorldSnapshotLite, encode_rpc_failure,
 };
+use mrpc::{Connection as MrpcConnection, RpcError, RpcSender, Value};
 use tokio::sync::OnceCell;
 use tracing::{debug, info, trace, warn};
 use workers::{DispatchResult, WorkerPool, WorkerRuntime};
@@ -124,42 +121,25 @@ impl HotkeyService {
         }
     }
 
-    async fn handle_shutdown_request(&self) -> StdResult<Value, RpcError> {
+    async fn handle_shutdown_request(&self) -> StdResult<(), RpcError> {
         info!("Shutdown request received");
         self.shutdown.request(ShutdownReason::Rpc);
         self.stop_event_pipeline().await;
-        Ok(Value::Boolean(true))
+        Ok(())
     }
 
-    async fn handle_set_config_path(&self, params: &[Value]) -> StdResult<Value, RpcError> {
-        let raw_path = string_param(
-            params,
-            HotkeyMethod::SetConfigPath.as_str(),
-            "path",
-            RpcErrorCode::MissingParams,
-        )?;
+    async fn handle_set_config_path(&self, raw_path: &str) -> StdResult<(), RpcError> {
         let engine = self.engine().await;
         if let Err(err) = engine.set_config_path(PathBuf::from(raw_path)).await {
-            return Err(typed_err(RpcFailure::new(
+            return Err(encode_rpc_failure(RpcFailure::new(
                 RpcErrorCode::EngineSetConfig,
                 err.to_string(),
             )));
         }
-        Ok(Value::Boolean(true))
+        Ok(())
     }
 
-    async fn handle_inject_key(&self, params: &[Value]) -> StdResult<Value, RpcError> {
-        if params.is_empty() {
-            return Err(typed_err(
-                RpcFailure::new(
-                    RpcErrorCode::MissingParams,
-                    "inject_key requires an inject request",
-                )
-                .with_method(HotkeyMethod::InjectKey.as_str())
-                .with_expected("inject request"),
-            ));
-        }
-        let req = dec_inject_key_param(&params[0])?;
+    async fn handle_inject_key(&self, req: InjectKeyReq) -> StdResult<(), RpcError> {
         tracing::debug!(
             target: "hotki_server::ipc::service",
             "InjectKey: ident={} kind={:?} repeat={}",
@@ -168,12 +148,16 @@ impl HotkeyService {
             req.repeat
         );
 
+        let event_kind = match req.kind {
+            InjectKind::Down => mac_hotkey::EventKind::KeyDown,
+            InjectKind::Up => mac_hotkey::EventKind::KeyUp,
+        };
         let engine = self.engine().await;
         match engine
-            .dispatch_injected(&req.ident, inject_kind_to_event(req.kind), req.repeat)
+            .dispatch_injected(&req.ident, event_kind, req.repeat)
             .await
         {
-            Ok(true) => Ok(Value::Boolean(true)),
+            Ok(true) => Ok(()),
             Ok(false) => {
                 tracing::debug!(
                     target: "hotki_server::ipc::service",
@@ -181,9 +165,10 @@ impl HotkeyService {
                     req.ident
                 );
                 let message = format!("key is not bound: {}", req.ident);
-                Err(typed_err(
-                    RpcFailure::new(RpcErrorCode::KeyNotBound, message).with_ident(req.ident),
-                ))
+                Err(encode_rpc_failure(RpcFailure::new(
+                    RpcErrorCode::KeyNotBound,
+                    message,
+                )))
             }
             Err(err) => {
                 tracing::warn!(
@@ -192,7 +177,7 @@ impl HotkeyService {
                     req.ident,
                     err
                 );
-                Err(typed_err(RpcFailure::new(
+                Err(encode_rpc_failure(RpcFailure::new(
                     RpcErrorCode::EngineDispatch,
                     err.to_string(),
                 )))
@@ -200,7 +185,7 @@ impl HotkeyService {
         }
     }
 
-    async fn handle_get_bindings(&self) -> StdResult<Value, RpcError> {
+    async fn handle_get_bindings(&self) -> Vec<String> {
         let engine = self.engine().await;
         let mut idents: Vec<String> = engine
             .bindings_snapshot()
@@ -209,51 +194,26 @@ impl HotkeyService {
             .map(|(ident, _)| ident)
             .collect();
         idents.sort();
-        Ok(Value::Array(
-            idents
-                .into_iter()
-                .map(|ident| Value::String(ident.into()))
-                .collect(),
-        ))
+        idents
     }
 
-    async fn handle_get_depth(&self) -> StdResult<Value, RpcError> {
+    async fn handle_get_depth(&self) -> usize {
         let engine = self.engine().await;
-        Ok(Value::Integer((engine.get_depth().await as u64).into()))
+        engine.get_depth().await
     }
 
-    async fn handle_get_world_status(&self) -> StdResult<Value, RpcError> {
+    async fn handle_get_world_status(&self) -> hotki_world::WorldStatus {
         let engine = self.engine().await;
-        Ok(enc_world_status(&engine.world_status()))
+        engine.world_status()
     }
 
-    async fn handle_get_world_snapshot(&self) -> StdResult<Value, RpcError> {
+    async fn handle_get_world_snapshot(&self) -> WorldSnapshotLite {
         let engine = self.engine().await;
-        let snapshot = engine.world().snapshot();
-        enc_world_snapshot(&snapshot)
-            .map_err(|err| typed_err(RpcFailure::new(RpcErrorCode::InvalidType, err.to_string())))
+        engine.world().snapshot()
     }
 
-    async fn handle_get_server_status(&self) -> StdResult<Value, RpcError> {
-        enc_server_status(&self.snapshot_server_status().await)
-            .map_err(|err| typed_err(RpcFailure::new(RpcErrorCode::InvalidType, err.to_string())))
-    }
-
-    async fn route_request(
-        &self,
-        method: HotkeyMethod,
-        params: &[Value],
-    ) -> StdResult<Value, RpcError> {
-        match method {
-            HotkeyMethod::Shutdown => self.handle_shutdown_request().await,
-            HotkeyMethod::SetConfigPath => self.handle_set_config_path(params).await,
-            HotkeyMethod::InjectKey => self.handle_inject_key(params).await,
-            HotkeyMethod::GetBindings => self.handle_get_bindings().await,
-            HotkeyMethod::GetDepth => self.handle_get_depth().await,
-            HotkeyMethod::GetWorldStatus => self.handle_get_world_status().await,
-            HotkeyMethod::GetWorldSnapshot => self.handle_get_world_snapshot().await,
-            HotkeyMethod::GetServerStatus => self.handle_get_server_status().await,
-        }
+    async fn handle_get_server_status(&self) -> ServerStatusLite {
+        self.snapshot_server_status().await
     }
 }
 
@@ -299,23 +259,12 @@ fn input_health(status: mac_hotkey::ManagerStatus) -> hotki_protocol::InputHealt
     }
 }
 
-fn unknown_method(method: &str) -> RpcError {
-    warn!("Unknown method: {}", method);
-    typed_err(
-        RpcFailure::new(
-            RpcErrorCode::MethodNotFound,
-            format!("method '{method}' not found"),
-        )
-        .with_method(method),
-    )
-}
-
 #[async_trait]
 impl MrpcConnection for HotkeyService {
     async fn connected(&self, client: RpcSender) -> StdResult<(), RpcError> {
         if self.shutdown.is_requested() {
             // Refuse new connections during shutdown
-            return Err(typed_err(RpcFailure::new(
+            return Err(encode_rpc_failure(RpcFailure::new(
                 RpcErrorCode::ShuttingDown,
                 "server is shutting down",
             )));
@@ -337,9 +286,40 @@ impl MrpcConnection for HotkeyService {
     ) -> StdResult<Value, RpcError> {
         debug!("Handling request: {} with {} params", method, params.len());
 
-        match HotkeyMethod::try_from_str(method) {
-            Some(method) => self.route_request(method, &params).await,
-            None => Err(unknown_method(method)),
+        let request: HotkeyRequest = mrpc::decode_request(method, &params)?;
+        match request {
+            HotkeyRequest::Shutdown => {
+                self.handle_shutdown_request().await?;
+                mrpc::serialize_value(&())
+            }
+            HotkeyRequest::SetConfigPath(path) => {
+                self.handle_set_config_path(&path).await?;
+                mrpc::serialize_value(&())
+            }
+            HotkeyRequest::InjectKey(req) => {
+                self.handle_inject_key(req).await?;
+                mrpc::serialize_value(&())
+            }
+            HotkeyRequest::GetBindings => {
+                let bindings = self.handle_get_bindings().await;
+                mrpc::serialize_value(&bindings)
+            }
+            HotkeyRequest::GetDepth => {
+                let depth = self.handle_get_depth().await;
+                mrpc::serialize_value(&depth)
+            }
+            HotkeyRequest::GetWorldStatus => {
+                let status = self.handle_get_world_status().await;
+                mrpc::serialize_value(&status)
+            }
+            HotkeyRequest::GetWorldSnapshot => {
+                let snapshot = self.handle_get_world_snapshot().await;
+                mrpc::serialize_value(&snapshot)
+            }
+            HotkeyRequest::GetServerStatus => {
+                let status = self.handle_get_server_status().await;
+                mrpc::serialize_value(&status)
+            }
         }
     }
 
@@ -432,13 +412,11 @@ mod tests {
 
     #[test]
     fn unknown_method_returns_typed_service_error() {
-        let RpcError::Service(service) = unknown_method("bogus") else {
-            panic!("expected service error");
+        let err = mrpc::decode_request::<HotkeyRequest>("bogus", &[]).expect_err("unknown method");
+        let RpcError::Service(service) = err else {
+            panic!("expected service error: {err:?}");
         };
-        let failure = hotki_protocol::rpc::decode_rpc_failure(&service).expect("decode failure");
-        assert_eq!(failure.code, RpcErrorCode::MethodNotFound);
-        assert_eq!(failure.payload.message, "method 'bogus' not found");
-        assert_eq!(failure.payload.fields.method.as_deref(), Some("bogus"));
+        assert_eq!(service.name, "MethodNotFound");
     }
 
     fn manager_status(

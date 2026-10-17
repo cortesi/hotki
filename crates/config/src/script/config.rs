@@ -6,7 +6,7 @@ use std::{
 
 use ruau::{
     session::Runtime,
-    vm::{CallOptions, Limits},
+    vm::{CallOptions, Limits, RuntimeError, Scope, ScriptError},
 };
 
 use super::{
@@ -39,8 +39,8 @@ pub struct LoadedConfig {
     pub(crate) runtime: Runtime,
     /// Callback promotion and deferred-release registry.
     pub(super) callbacks: SharedCallbackRegistry,
-    /// Optional origin path for the loaded config.
-    pub(crate) path: Option<PathBuf>,
+    /// Filesystem origin path for the loaded config.
+    pub(crate) path: PathBuf,
     /// Cached source text for excerpts and diagnostics.
     pub(crate) sources: SourceMap,
     /// Number of checked behavior modules, including the entry module.
@@ -111,7 +111,51 @@ impl LoadedConfig {
     /// dropped.
     pub(crate) fn synchronize_callbacks(&mut self) -> Result<(), Error> {
         CallbackRegistry::synchronize(&self.callbacks, &mut self.runtime)
-            .map_err(|error| diagnostics::config_retained_error(self.path.clone(), &error))
+            .map_err(|error| diagnostics::config_retained_error(&self.path, &error))
+    }
+
+    /// Execute one dynamic config entrypoint closure inside a managed Ruau scope.
+    ///
+    /// Manages entry limits, borrowed callback context, script error formatting,
+    /// callback synchronization, and strict error ordering.
+    pub(crate) fn run_entry<T>(
+        &mut self,
+        f: impl for<'s> FnOnce(&Scope<'s>) -> Result<Result<T, ScriptError<'s>>, RuntimeError>,
+    ) -> Result<T, Error> {
+        let options = Self::entry_options();
+        let mut context = self.callback_context();
+        let mut script_error = None;
+        let mut value = None;
+        let path = self.path.clone();
+        let sources = Arc::clone(&self.sources);
+
+        let step = self
+            .runtime
+            .step_with_context(&mut context, &options, |scope| {
+                match f(scope)? {
+                    Ok(val) => {
+                        value = Some(val);
+                    }
+                    Err(err) => {
+                        script_error = Some(diagnostics::config_script_error(
+                            &path, &sources, scope, &err,
+                        ));
+                    }
+                }
+                Ok(())
+            });
+
+        let sync_result = self.synchronize_callbacks();
+
+        if let Some(err) = script_error {
+            return Err(err);
+        }
+        if let Err(err) = step {
+            return Err(diagnostics::config_retained_error(&self.path, &err));
+        }
+        sync_result?;
+
+        Ok(value.expect("entry produced value"))
     }
 
     /// Allocate the callback registry used while loading a config.

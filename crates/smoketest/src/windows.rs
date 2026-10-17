@@ -5,7 +5,7 @@ use std::{
     path::Path,
     process::Command,
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use core_foundation::{
@@ -26,15 +26,15 @@ use core_graphics::{
 };
 use objc2_app_kit::NSScreen;
 use objc2_foundation::MainThreadMarker;
-use serde::Serialize;
 
 use crate::{
+    config::RunBudget,
     error::{Error, Result},
     process::spawn_managed,
 };
 
 /// Serializable summary of a Hotki-owned window observation.
-#[derive(Clone, Serialize)]
+#[derive(Clone)]
 pub struct WindowSnapshot {
     /// Owning process identifier.
     pub pid: i32,
@@ -145,12 +145,17 @@ fn remove_rejected_capture(path: &Path) {
 pub struct OwnedWindows {
     /// Process identifier that every lookup must match.
     pid: i32,
+    /// Shared monotonic budget for window waits.
+    budget: RunBudget,
 }
 
 impl OwnedWindows {
-    /// Scope all subsequent window operations to `pid`.
-    pub fn new(pid: u32) -> Self {
-        Self { pid: pid as i32 }
+    /// Scope all subsequent window operations to `pid` with the given run budget.
+    pub fn new(pid: u32, budget: RunBudget) -> Self {
+        Self {
+            pid: pid as i32,
+            budget,
+        }
     }
 
     /// Return every visible window owned by this process.
@@ -172,16 +177,23 @@ impl OwnedWindows {
     }
 
     /// Wait until a child-owned window with an exact title is visible.
-    pub fn wait_for_title(self, title: &str, timeout_ms: u64) -> Result<WindowSnapshot> {
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    pub fn wait_for_title(self, title: &str) -> Result<WindowSnapshot> {
         loop {
             if let Some(window) = self.find_title(title)? {
                 return Ok(window);
             }
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            if self.budget.is_expired() {
                 return Err(Error::InvalidState(format!(
-                    "pid {} did not expose window '{title}' within {timeout_ms} ms",
-                    self.pid
+                    "pid {} did not expose window '{title}' within {} ms",
+                    self.pid,
+                    self.budget.total_ms()
+                )));
+            }
+            let Some(remaining) = self.budget.remaining() else {
+                return Err(Error::InvalidState(format!(
+                    "pid {} did not expose window '{title}' within {} ms",
+                    self.pid,
+                    self.budget.total_ms()
                 )));
             };
             thread::sleep(remaining.min(Duration::from_millis(30)));
@@ -189,21 +201,84 @@ impl OwnedWindows {
     }
 
     /// Wait until no child-owned window has the exact title.
-    pub fn wait_until_closed(self, title: &str, timeout_ms: u64) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    pub fn wait_until_closed(self, title: &str) -> Result<()> {
         loop {
             if self.find_title(title)?.is_none() {
                 return Ok(());
             }
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            if self.budget.is_expired() {
                 return Err(Error::InvalidState(format!(
-                    "pid {} still exposed window '{title}' after {timeout_ms} ms",
-                    self.pid
+                    "pid {} still exposed window '{title}' after {} ms",
+                    self.pid,
+                    self.budget.total_ms()
+                )));
+            }
+            let Some(remaining) = self.budget.remaining() else {
+                return Err(Error::InvalidState(format!(
+                    "pid {} still exposed window '{title}' after {} ms",
+                    self.pid,
+                    self.budget.total_ms()
                 )));
             };
             thread::sleep(remaining.min(Duration::from_millis(30)));
         }
     }
+
+    /// Wait until the active session owns at least one visible notification window.
+    pub fn wait_for_notifications(self) -> Result<Vec<WindowSnapshot>> {
+        loop {
+            let windows = self.notifications()?;
+            if !windows.is_empty() {
+                return Ok(windows);
+            }
+            if self.budget.is_expired() {
+                let all_windows = self.list()?;
+                return Err(Error::InvalidState(format!(
+                    "no notification window candidates within {} ms; hotki windows: {}",
+                    self.budget.total_ms(),
+                    describe_windows(&all_windows)
+                )));
+            }
+            let Some(remaining) = self.budget.remaining() else {
+                let all_windows = self.list()?;
+                return Err(Error::InvalidState(format!(
+                    "no notification window candidates within {} ms; hotki windows: {}",
+                    self.budget.total_ms(),
+                    describe_windows(&all_windows)
+                )));
+            };
+            thread::sleep(remaining.min(Duration::from_millis(30)));
+        }
+    }
+}
+
+/// Render a compact diagnostic for a list of windows.
+pub fn describe_windows(windows: &[WindowSnapshot]) -> String {
+    if windows.is_empty() {
+        return "<none>".to_string();
+    }
+    windows
+        .iter()
+        .map(describe_window)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Render a compact diagnostic for one window.
+pub fn describe_window(window: &WindowSnapshot) -> String {
+    format!(
+        "title={} pid={} id={} display_id={:?} on_screen={} layer={} bounds=({}, {}, {}, {})",
+        window.title,
+        window.pid,
+        window.id,
+        window.display_id,
+        window.is_on_screen,
+        window.layer,
+        window.x,
+        window.y,
+        window.width,
+        window.height
+    )
 }
 
 /// Lightweight description of a display's bounds in CoreGraphics global

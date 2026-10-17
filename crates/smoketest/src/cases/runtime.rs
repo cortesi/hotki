@@ -5,7 +5,6 @@ use std::fs;
 use hotki_app_session::session::{HotkiSession, HotkiSessionConfig};
 use tracing::debug;
 
-use super::ui::wait_for_notification_window;
 use crate::{
     error::{Error, Result},
     suite::CaseCtx,
@@ -48,11 +47,11 @@ pub fn config_activation(ctx: &mut CaseCtx<'_>) -> Result<()> {
         Ok(())
     })?;
 
-    ctx.action(|ctx| {
+    ctx.action(|_ctx| {
         let session_ref = session.as_mut().ok_or_else(|| {
             Error::InvalidState("config activation session missing during action".into())
         })?;
-        wait_for_notification_window(session_ref.pid() as i32, ctx.remaining_ms()?)?;
+        session_ref.windows().wait_for_notifications()?;
 
         fs::write(
             &config_path,
@@ -60,7 +59,7 @@ pub fn config_activation(ctx: &mut CaseCtx<'_>) -> Result<()> {
         )?;
         let driver = session_ref.driver_mut();
         driver.activate_config(&config_path)?;
-        driver.wait_for_idents(&[ACTIVATION_IDENT], ctx.remaining_ms()?)?;
+        driver.wait_for_idents(&[ACTIVATION_IDENT])?;
         Ok(())
     })?;
 
@@ -97,15 +96,15 @@ pub fn reconnect(ctx: &mut CaseCtx<'_>) -> Result<()> {
         Ok(())
     })?;
 
-    ctx.action(|ctx| {
+    ctx.action(|_ctx| {
         let session_ref = session
             .as_mut()
             .ok_or_else(|| Error::InvalidState("reconnect session missing during action".into()))?;
         let driver = session_ref.driver_mut();
-        driver.wait_for_idents(&[RECONNECT_IDENT], ctx.remaining_ms()?)?;
+        driver.wait_for_idents(&[RECONNECT_IDENT])?;
         driver.shutdown()?;
-        driver.ensure_ready(ctx.remaining_ms()?)?;
-        driver.wait_for_idents(&[RECONNECT_IDENT], ctx.remaining_ms()?)?;
+        driver.ensure_ready()?;
+        driver.wait_for_idents(&[RECONNECT_IDENT])?;
         Ok(())
     })?;
 

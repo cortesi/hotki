@@ -18,8 +18,8 @@ const SERVER_FLAG: &str = "--server";
 const SOCKET_FLAG: &str = "--socket";
 const DISABLE_EVENT_TAP_FLAG: &str = "--disable-event-tap";
 
-pub(crate) const PARENT_PID_FLAG: &str = "--parent-pid";
-pub(crate) const LOG_FILTER_FLAG: &str = "--log-filter";
+pub const PARENT_PID_FLAG: &str = "--parent-pid";
+pub const LOG_FILTER_FLAG: &str = "--log-filter";
 
 #[inline]
 fn send_sigterm(pid: libc::pid_t) {
@@ -84,7 +84,7 @@ fn terminate_child_sync(mut child: Child) {
 /// arguments so nothing hotki wants the backend to know ever leaks into
 /// grandchild processes such as shell actions.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ProcessConfig {
+pub struct ProcessConfig {
     /// Path to the executable
     executable: PathBuf,
     /// Socket path for IPC communication

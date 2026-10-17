@@ -47,18 +47,18 @@ pub type Result<T> = StdResult<T, Error>;
 // Implement conversions for common error types we encounter
 impl From<rmp_serde::encode::Error> for Error {
     fn from(err: rmp_serde::encode::Error) -> Self {
-        Error::Serialization(err.to_string())
+        Self::Serialization(err.to_string())
     }
 }
 
 impl From<rmp_serde::decode::Error> for Error {
     fn from(err: rmp_serde::decode::Error) -> Self {
-        Error::Serialization(err.to_string())
+        Self::Serialization(err.to_string())
     }
 }
 
 impl From<mac_hotkey::Error> for Error {
     fn from(err: mac_hotkey::Error) -> Self {
-        Error::HotkeyOperation(err.to_string())
+        Self::HotkeyOperation(err.to_string())
     }
 }

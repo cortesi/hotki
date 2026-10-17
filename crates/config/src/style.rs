@@ -31,9 +31,6 @@ pub type Selector = hotki_protocol::SelectorStyle;
 /// Name of the optional style override searched next to `config.luau`.
 pub const STYLE_FILE_NAME: &str = "style.luau";
 
-/// Embedded default style source users can dump and copy.
-const DEFAULT_STYLE_SOURCE: &str = include_str!("../styles/default.luau");
-
 /// Gas budget for evaluating a single style source.
 const STYLE_GAS_LIMIT: u64 = 1_000_000;
 
@@ -44,10 +41,10 @@ const STYLE_MEMORY_LIMIT: usize = 16 * 1024 * 1024;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum StyleProvenance {
-    /// Only the embedded default style was applied.
+    /// Only the protocol default style was applied.
     #[default]
     DefaultOnly,
-    /// A sibling `style.luau` file was merged over the embedded default.
+    /// A sibling `style.luau` file was merged over the default style.
     Override {
         /// Filesystem path to the loaded override.
         path: PathBuf,
@@ -63,115 +60,60 @@ pub struct ResolvedStyle {
     pub provenance: StyleProvenance,
 }
 
-/// Style candidate retaining the exact override source until validation
-/// finishes.
-pub struct StyleCandidate {
-    /// Embedded default style to overlay.
-    default: Style,
-    /// Override path and source, when an override exists.
-    pub(crate) override_source: Option<(PathBuf, String)>,
+/// Resolve the effective style for a config path by looking for a sibling `style.luau`.
+pub fn resolve_style(config_path: &Path) -> Result<ResolvedStyle, Error> {
+    let dir = config_path.parent().unwrap_or_else(|| Path::new("."));
+    let override_path = dir.join(STYLE_FILE_NAME);
+    resolve_style_from_override_path(Some(&override_path))
 }
 
-impl StyleCandidate {
-    /// Evaluate the retained override exactly once and produce the resolved
-    /// style.
-    pub(crate) fn resolve(self) -> Result<ResolvedStyle, Error> {
-        let Some((path, source)) = self.override_source else {
+/// Resolve the effective style from an optional explicit override path.
+pub fn resolve_style_from_override_path(
+    override_path: Option<&Path>,
+) -> Result<ResolvedStyle, Error> {
+    let Some(path) = override_path else {
+        return Ok(ResolvedStyle {
+            style: Style::default(),
+            provenance: StyleProvenance::DefaultOnly,
+        });
+    };
+    let source = match fs::read_to_string(path) {
+        Ok(source) => source,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(ResolvedStyle {
-                style: self.default,
+                style: Style::default(),
                 provenance: StyleProvenance::DefaultOnly,
             });
-        };
-        let overlay = eval_style_source(&source, &path)?;
-        let provenance_path = fs::canonicalize(&path).unwrap_or(path);
-        Ok(ResolvedStyle {
-            style: overlay_raw(self.default, &overlay),
-            provenance: StyleProvenance::Override {
-                path: provenance_path,
-            },
-        })
-    }
-}
-
-/// Resolver for Hotki's embedded default style and optional sibling override.
-#[derive(Clone, Debug)]
-pub struct StyleResolver {
-    /// Eagerly evaluated default style.
-    default: Style,
-    /// Optional sibling `style.luau` path.
-    override_path: Option<PathBuf>,
-}
-
-impl StyleResolver {
-    /// Build a resolver from an active config path.
-    pub fn from_config_path(config_path: &Path) -> Result<Self, Error> {
-        let dir = config_path.parent().unwrap_or_else(|| Path::new("."));
-        Self::with_override_path(dir.join(STYLE_FILE_NAME))
-    }
-
-    /// Build a resolver with an explicit override path.
-    pub fn with_override_path(path: PathBuf) -> Result<Self, Error> {
-        Self::new(Some(path))
-    }
-
-    /// Build a resolver that can only return the embedded default.
-    pub fn default_only() -> Result<Self, Error> {
-        Self::new(None)
-    }
-
-    /// Internal constructor that loads the embedded default immediately.
-    fn new(override_path: Option<PathBuf>) -> Result<Self, Error> {
-        let default = resolve_default_style()?;
-        Ok(Self {
-            default,
-            override_path,
-        })
-    }
-
-    /// Resolve the effective style by merging `style.luau` over the default
-    /// when it exists.
-    pub fn resolve(&self) -> Result<ResolvedStyle, Error> {
-        self.read_candidate()?.resolve()
-    }
-
-    /// Read an effective style candidate without evaluating its override.
-    pub(crate) fn read_candidate(&self) -> Result<StyleCandidate, Error> {
-        let Some(path) = &self.override_path else {
-            return Ok(StyleCandidate {
-                default: self.default.clone(),
-                override_source: None,
+        }
+        Err(error) => {
+            return Err(Error::Read {
+                path: Some(path.to_path_buf()),
+                message: error.to_string(),
             });
-        };
-        let source = match fs::read_to_string(path) {
-            Ok(source) => source,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok(StyleCandidate {
-                    default: self.default.clone(),
-                    override_source: None,
-                });
-            }
-            Err(error) => {
-                return Err(Error::Read {
-                    path: Some(path.clone()),
-                    message: error.to_string(),
-                });
-            }
-        };
-        Ok(StyleCandidate {
-            default: self.default.clone(),
-            override_source: Some((path.clone(), source)),
-        })
+        }
+    };
+    let overlay = eval_style_source(&source, path)?;
+    let provenance_path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    Ok(ResolvedStyle {
+        style: overlay_raw(Style::default(), &overlay),
+        provenance: StyleProvenance::Override {
+            path: provenance_path,
+        },
+    })
+}
+
+/// Read sibling `style.luau` source if it exists next to `config_path`.
+pub fn read_sibling_style_source(config_path: &Path) -> Result<Option<(PathBuf, String)>, Error> {
+    let dir = config_path.parent().unwrap_or_else(|| Path::new("."));
+    let path = dir.join(STYLE_FILE_NAME);
+    match fs::read_to_string(&path) {
+        Ok(source) => Ok(Some((path, source))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Error::Read {
+            path: Some(path),
+            message: error.to_string(),
+        }),
     }
-}
-
-/// Return the embedded default style source.
-pub fn default_style_source() -> &'static str {
-    DEFAULT_STYLE_SOURCE
-}
-
-/// Resolve the embedded default style.
-pub fn default_style() -> Result<Style, Error> {
-    StyleResolver::default_only().map(|resolver| resolver.default)
 }
 
 /// Overlay raw style overrides onto this base style using current values as
@@ -187,13 +129,6 @@ pub fn overlay_raw(mut style: Style, overrides: &raw::RawStyle) -> Style {
         style.selector = selector.into_selector_over(&style.selector);
     }
     style
-}
-
-/// Evaluate the embedded default style and apply it over protocol defaults.
-fn resolve_default_style() -> Result<Style, Error> {
-    let path = Path::new("<builtin:default-style>");
-    let raw = eval_style_source(DEFAULT_STYLE_SOURCE, path)?;
-    Ok(overlay_raw(Style::default(), &raw))
 }
 
 /// Evaluate one Luau style source file into a raw style overlay.
@@ -310,30 +245,22 @@ mod tests {
     use std::{
         fs,
         path::{Path, PathBuf},
-        sync::atomic::{AtomicU64, Ordering},
     };
 
-    use super::{StyleProvenance, StyleResolver, eval_style_source, overlay_raw};
+    use super::{
+        Style, StyleProvenance, eval_style_source, overlay_raw, resolve_style,
+        resolve_style_from_override_path,
+    };
+
+    use crate::test_support::test_dir as create_test_dir;
 
     fn test_dir(name: &str) -> PathBuf {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tmp")
-            .join(format!("style-resolver-{name}-{id}"));
-        if root.exists() {
-            fs::remove_dir_all(&root).expect("remove stale tmp dir");
-        }
-        fs::create_dir_all(&root).expect("create tmp dir");
-        root
+        create_test_dir("style", name)
     }
 
     #[test]
     fn default_only_resolves_embedded_style() {
-        let resolved = StyleResolver::default_only()
-            .expect("resolver")
-            .resolve()
-            .expect("style");
+        let resolved = resolve_style_from_override_path(None).expect("style");
 
         assert_eq!(resolved.provenance, StyleProvenance::DefaultOnly);
         assert!(resolved.style.hud.font_size > 0.0);
@@ -343,21 +270,14 @@ mod tests {
     fn missing_sibling_style_uses_default_only_provenance() {
         let root = test_dir("missing-sibling");
         let config_path = root.join("config.luau");
-        let resolved = StyleResolver::from_config_path(&config_path)
-            .expect("resolver")
-            .resolve()
-            .expect("style");
+        let resolved = resolve_style(&config_path).expect("style");
 
         assert_eq!(resolved.provenance, StyleProvenance::DefaultOnly);
     }
 
     #[test]
     fn style_source_decoding_preserves_overlay_inheritance() {
-        let base = StyleResolver::default_only()
-            .expect("default resolver")
-            .resolve()
-            .expect("default style")
-            .style;
+        let base = Style::default();
         let path = Path::new("<test:style-overlay>");
 
         for source in [
@@ -396,10 +316,7 @@ mod tests {
         let style_path = root.join("style.luau");
         fs::write(&style_path, r##"return { hud = { bg = "#010203" } }"##).expect("write style");
 
-        let resolved = StyleResolver::with_override_path(style_path)
-            .expect("resolver")
-            .resolve()
-            .expect("style");
+        let resolved = resolve_style_from_override_path(Some(&style_path)).expect("style");
 
         assert_eq!(resolved.style.hud.bg, (1, 2, 3));
         assert!(matches!(
@@ -418,16 +335,8 @@ mod tests {
         )
         .expect("write style");
 
-        let defaults = StyleResolver::default_only()
-            .expect("default resolver")
-            .resolve()
-            .expect("default style")
-            .style
-            .hud
-            .pressed;
-        let pressed = StyleResolver::with_override_path(style_path)
-            .expect("resolver")
-            .resolve()
+        let defaults = Style::default().hud.pressed;
+        let pressed = resolve_style_from_override_path(Some(&style_path))
             .expect("style")
             .style
             .hud
@@ -448,10 +357,7 @@ mod tests {
         )
         .expect("write style");
 
-        let resolved = StyleResolver::with_override_path(style_path)
-            .expect("resolver")
-            .resolve()
-            .expect("style");
+        let resolved = resolve_style_from_override_path(Some(&style_path)).expect("style");
 
         assert_eq!(resolved.style.hud.pressed.min_duration_ms, 0);
     }
@@ -466,10 +372,8 @@ mod tests {
         )
         .expect("write style");
 
-        let error = StyleResolver::with_override_path(style_path)
-            .expect("resolver")
-            .resolve()
-            .expect_err("style should fail");
+        let error =
+            resolve_style_from_override_path(Some(&style_path)).expect_err("style should fail");
 
         assert!(
             error
@@ -487,10 +391,7 @@ mod tests {
         )
         .expect("write style");
 
-        let resolved = StyleResolver::from_config_path(&root.join("config.luau"))
-            .expect("resolver")
-            .resolve()
-            .expect("style");
+        let resolved = resolve_style(&root.join("config.luau")).expect("style");
 
         assert_eq!(resolved.style.notify.timeout, 2.5);
     }
@@ -501,10 +402,8 @@ mod tests {
         let style_path = root.join("style.luau");
         fs::write(&style_path, "return { hud = @ }").expect("write style");
 
-        let err = StyleResolver::with_override_path(style_path.clone())
-            .expect("resolver")
-            .resolve()
-            .expect_err("style should fail");
+        let err =
+            resolve_style_from_override_path(Some(&style_path)).expect_err("style should fail");
 
         assert_eq!(err.path(), Some(style_path.as_path()));
     }
@@ -515,10 +414,8 @@ mod tests {
         let style_path = root.join("style.luau");
         fs::write(&style_path, "return { notify = { timeout = 0 / 0 } }").expect("write style");
 
-        let err = StyleResolver::with_override_path(style_path)
-            .expect("resolver")
-            .resolve()
-            .expect_err("style should fail");
+        let err =
+            resolve_style_from_override_path(Some(&style_path)).expect_err("style should fail");
 
         assert!(err.pretty().contains("notify.timeout must be finite"));
     }

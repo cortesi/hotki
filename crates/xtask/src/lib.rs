@@ -1,4 +1,3 @@
-#![warn(missing_docs)]
 //! Internal build and development tasks for the Hotki workspace.
 
 mod cargo_env;

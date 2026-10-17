@@ -1,25 +1,82 @@
-use tracing::{debug, info};
+//! Client implementation for connecting to and managing the Hotki server.
 
-use crate::{Error, Result, ipc::Connection, managed_server::ManagedServer};
+use std::{
+    env,
+    process::{self, ExitStatus},
+    time::Duration,
+};
+
+use tokio::time::{sleep, timeout};
+use tracing::{debug, error, info, warn};
+
+use crate::{
+    Error, Result,
+    ipc::Connection,
+    process::{ProcessConfig, ServerProcess},
+};
+
+const DEFAULT_RETRY_POLICY: RetryPolicy = RetryPolicy {
+    startup_poll_timeout: Duration::from_millis(1000),
+    startup_initial_delay: Duration::from_millis(10),
+    startup_max_delay: Duration::from_millis(100),
+    startup_delay_step: Duration::from_millis(10),
+    connect_timeout: Duration::from_secs(5),
+    connect_attempts: 5,
+    connect_retry_delay: Duration::from_millis(200),
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetryPolicy {
+    startup_poll_timeout: Duration,
+    startup_initial_delay: Duration,
+    startup_max_delay: Duration,
+    startup_delay_step: Duration,
+    connect_timeout: Duration,
+    connect_attempts: u32,
+    connect_retry_delay: Duration,
+}
+
+impl RetryPolicy {
+    fn next_startup_delay(self, current: Duration) -> Duration {
+        current
+            .saturating_add(self.startup_delay_step)
+            .min(self.startup_max_delay)
+    }
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        DEFAULT_RETRY_POLICY
+    }
+}
+
+/// Options for auto-spawning a hotkey server process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpawnOptions {
+    /// Optional log filter directive to pass to the spawned server.
+    pub log_filter: Option<String>,
+    /// Whether the keyboard event tap is enabled.
+    pub event_tap_enabled: bool,
+}
+
+impl Default for SpawnOptions {
+    fn default() -> Self {
+        Self {
+            log_filter: None,
+            event_tap_enabled: true,
+        }
+    }
+}
 
 /// A client for connecting to a hotkey server.
 ///
-/// The client will attempt to connect to an existing server at the configured
-/// socket path. If no server is running and auto-spawn is configured, it will
-/// spawn a new server process.
-///
-/// # Server Spawning
-///
-/// By default, the client will only connect to existing servers. To enable
-/// automatic server spawning, use one of these methods:
-///
-/// - [`with_auto_spawn_server()`](Self::with_auto_spawn_server) - Uses the
-///   current executable with `--server` flag
+/// Connects to a server at `socket_path`, optionally spawning a managed
+/// server process first according to `spawn`.
+#[derive(Debug, Clone)]
 pub struct Client {
-    /// Managed server launch policy and spawned process state.
-    managed_server: ManagedServer,
-    /// The active IPC connection (if connected)
-    connection: Option<Connection>,
+    socket_path: String,
+    spawn: Option<SpawnOptions>,
+    retry_policy: RetryPolicy,
 }
 
 impl Default for Client {
@@ -29,140 +86,170 @@ impl Default for Client {
 }
 
 impl Client {
-    /// Create a new managed client with default configuration.
-    ///
-    /// Defaults to auto-spawning a server (same binary) unless opted out
-    /// via [`with_connect_only`]. This matches how the UI uses the client.
+    /// Create a new client targeting the default per-process socket path.
     pub fn new() -> Self {
-        let base = Self {
-            managed_server: ManagedServer::new(),
-            connection: None,
-        };
-        base.with_auto_spawn_server()
+        Self::new_with_socket(crate::default_socket_path())
     }
 
-    /// Create a new managed client with the given socket path.
-    ///
-    /// Like [`new`], this defaults to auto-spawn. Use [`with_connect_only`] to
-    /// opt out.
+    /// Create a new client targeting the given socket path.
     pub fn new_with_socket(socket_path: impl Into<String>) -> Self {
-        let base = Self {
-            managed_server: ManagedServer::new_with_socket(socket_path),
-            connection: None,
+        Self {
+            socket_path: socket_path.into(),
+            spawn: None,
+            retry_policy: RetryPolicy::default(),
+        }
+    }
+
+    /// Set spawn options to enable auto-spawning the server if not running.
+    pub fn with_spawn(mut self, spawn: SpawnOptions) -> Self {
+        self.spawn = Some(spawn);
+        self
+    }
+
+    /// Return the target socket path.
+    pub fn socket_path(&self) -> &str {
+        &self.socket_path
+    }
+
+    /// Return the spawn options, if configured.
+    pub fn spawn_options(&self) -> Option<&SpawnOptions> {
+        self.spawn.as_ref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn retry_policy(&self) -> RetryPolicy {
+        self.retry_policy
+    }
+
+    /// Connect to the server, spawning a managed process if configured.
+    ///
+    /// On success, returns an active `Connection` which owns the spawned child
+    /// process (if one was spawned) so dropping the connection cleans up the child.
+    pub async fn connect(self) -> Result<Connection> {
+        let mut spawned_server = None;
+        if let Some(spawn) = &self.spawn {
+            let current_exe = env::current_exe().map_err(Error::Io)?;
+            let config = ProcessConfig::new(
+                current_exe,
+                &self.socket_path,
+                process::id(),
+                spawn.log_filter.clone(),
+                spawn.event_tap_enabled,
+            );
+            debug!("Spawning new server at {}", self.socket_path);
+            let mut server = ServerProcess::new(config);
+            server.start().await?;
+            spawned_server = Some(server);
+        }
+
+        match self.try_connect_with_retries(spawned_server.as_mut()).await {
+            Ok(mut connection) => {
+                connection.set_server(spawned_server);
+                Ok(connection)
+            }
+            Err(err) => {
+                error!("Failed to connect to server: {}", err);
+                let input_ok = permissions::input_monitoring_ok();
+                let ax_ok = permissions::accessibility_ok();
+                if !input_ok {
+                    warn!("Input Monitoring not granted (CGPreflightListenEventAccess=false)");
+                }
+                if !ax_ok {
+                    warn!("Accessibility not granted (AXIsProcessTrusted=false)");
+                }
+                if let Some(mut server) = spawned_server {
+                    let _ = server.stop().await;
+                }
+                Err(err)
+            }
+        }
+    }
+
+    async fn try_connect(&self) -> Result<Connection> {
+        match timeout(
+            self.retry_policy.connect_timeout,
+            Connection::connect_unix(&self.socket_path),
+        )
+        .await
+        {
+            Ok(Ok(connection)) => Ok(connection),
+            Ok(Err(err)) => Err(err),
+            Err(_) => Err(Error::Ipc(format!(
+                "Connection timeout after {:?}",
+                self.retry_policy.connect_timeout
+            ))),
+        }
+    }
+
+    async fn try_connect_with_retries(
+        &self,
+        mut spawned_server: Option<&mut ServerProcess>,
+    ) -> Result<Connection> {
+        let mut last_error = None;
+
+        if spawned_server.is_some() {
+            debug!(
+                "Polling for server readiness (timeout: {:?})",
+                self.retry_policy.startup_poll_timeout
+            );
+            let start_time = tokio::time::Instant::now();
+            let mut poll_interval = self.retry_policy.startup_initial_delay;
+            while start_time.elapsed() < self.retry_policy.startup_poll_timeout {
+                self.check_spawned_server(spawned_server.as_deref_mut())?;
+                match self.try_connect().await {
+                    Ok(connection) => {
+                        info!("Connected to spawned server in {:?}", start_time.elapsed());
+                        return Ok(connection);
+                    }
+                    Err(err) => {
+                        last_error = Some(err);
+                        self.check_spawned_server(spawned_server.as_deref_mut())?;
+                        sleep(poll_interval).await;
+                        poll_interval = self.retry_policy.next_startup_delay(poll_interval);
+                    }
+                }
+            }
+            debug!("Startup poll window elapsed; falling back to standard retries");
+        }
+
+        for attempt in 1..=self.retry_policy.connect_attempts {
+            self.check_spawned_server(spawned_server.as_deref_mut())?;
+            debug!(
+                "Connection attempt {}/{}",
+                attempt, self.retry_policy.connect_attempts
+            );
+            match self.try_connect().await {
+                Ok(connection) => return Ok(connection),
+                Err(err) => {
+                    debug!("Connection attempt {} failed: {}", attempt, err);
+                    last_error = Some(err);
+                    self.check_spawned_server(spawned_server.as_deref_mut())?;
+                    if attempt < self.retry_policy.connect_attempts {
+                        sleep(self.retry_policy.connect_retry_delay).await;
+                    }
+                }
+            }
+        }
+
+        Err(last_error.unwrap_or_else(|| {
+            Error::Ipc("Failed to connect after all retry attempts".to_string())
+        }))
+    }
+
+    fn check_spawned_server(&self, server: Option<&mut ServerProcess>) -> Result<()> {
+        let Some(server) = server else {
+            return Ok(());
         };
-        base.with_auto_spawn_server()
-    }
-
-    /// Set the socket path
-    pub fn with_socket_path(mut self, socket_path: impl Into<String>) -> Self {
-        self.managed_server.set_socket_path(socket_path);
-        self
-    }
-
-    /// Enable automatic server spawning using the default command.
-    ///
-    /// The default command is the current executable with `--server` and a
-    /// `--socket <path>` pair matching this client's `socket_path`.
-    ///
-    /// Idempotent: calling this multiple times preserves existing `env` and
-    /// other args, ensures a single `--server`, and replaces any prior
-    /// `--socket` pair with the current `socket_path`.
-    pub fn with_auto_spawn_server(mut self) -> Self {
-        self.managed_server.enable_auto_spawn_server();
-        self
-    }
-
-    /// Propagate a log filter to the spawned server via `--log-filter`.
-    ///
-    /// The filter is passed on the command line — never as an environment
-    /// variable — so it does not leak to grandchildren the server may spawn.
-    ///
-    /// Order independent: may be called before or after
-    /// [`with_auto_spawn_server`]. If no server config exists yet, this method
-    /// seeds one using the current executable and the correct `--server` and
-    /// `--socket` args.
-    pub fn with_server_log_filter(mut self, filter: impl Into<String>) -> Self {
-        self.managed_server.set_server_log_filter(filter);
-        self
-    }
-
-    /// Configure whether an auto-spawned server starts the physical keyboard
-    /// event tap.
-    pub fn with_server_event_tap_enabled(mut self, enabled: bool) -> Self {
-        self.managed_server.set_server_event_tap_enabled(enabled);
-        self
-    }
-
-    /// Opt-out of auto-spawn behavior and only attempt to connect to an
-    /// already-running server.
-    pub fn with_connect_only(mut self) -> Self {
-        self.managed_server.disable_auto_spawn();
-        self
-    }
-
-    /// Connect to the server, optionally spawning it first.
-    ///
-    /// If configured for auto‑spawn, this launches the server and performs a
-    /// short, fast readiness poll before falling back to bounded retries. On
-    /// success, the returned `Client` holds an active `Connection`.
-    pub async fn connect(mut self) -> Result<Self> {
-        if self.connection.is_some() {
-            debug!("Already connected to server");
-            return Ok(self);
+        match server.try_wait()? {
+            Some(status) => Err(self.server_exited_before_connect(status)),
+            None => Ok(()),
         }
-
-        self.connection = Some(self.managed_server.connect().await?);
-        Ok(self)
     }
 
-    /// Get a reference to the connection
-    pub fn connection(&mut self) -> Result<&mut Connection> {
-        self.connection
-            .as_mut()
-            .ok_or_else(|| Error::Ipc("Not connected to server".to_string()))
-    }
-
-    /// Check if connected
-    pub fn is_connected(&self) -> bool {
-        self.connection.is_some()
-    }
-
-    /// Disconnect this client without stopping the shared server.
-    pub async fn disconnect(&mut self) -> Result<()> {
-        if let Some(connection) = self.connection.take() {
-            info!("Disconnecting client connection");
-            connection.close().await?;
-        }
-        Ok(())
-    }
-
-    /// Gracefully shut down the server via RPC, then stop the managed
-    /// process if still running.
-    pub async fn shutdown_server(&mut self) -> Result<()> {
-        // Request graceful shutdown if connected
-        if let Some(conn) = self.connection.as_mut() {
-            info!("Requesting server shutdown via RPC");
-            conn.shutdown().await?;
-        }
-        // If we manage a spawned server, ensure the process is stopped
-        self.managed_server.stop_server().await?;
-        Ok(())
-    }
-}
-
-// preflight helpers are provided by the permissions crate
-
-impl Drop for Client {
-    fn drop(&mut self) {
-        // Clean disconnect on drop
-        if self.is_connected() {
-            debug!("ManagedClient dropped while still connected");
-            // Can't do async in drop, so connection will close when dropped
-        }
-
-        // ServerProcess has its own drop implementation
-        if self.managed_server.has_server() {
-            debug!("ManagedClient dropped with running server");
+    fn server_exited_before_connect(&self, status: ExitStatus) -> Error {
+        Error::ServerExitedBeforeConnect {
+            socket_path: self.socket_path.clone(),
+            status: status.to_string(),
         }
     }
 }
@@ -172,19 +259,15 @@ mod tests {
     use std::{
         fs,
         io::Read,
-        os::unix::net::UnixListener,
+        os::unix::{net::UnixListener, process::ExitStatusExt},
         path::PathBuf,
         process, thread,
         time::{SystemTime, UNIX_EPOCH},
     };
 
-    use mrpc::{Message, Response, Value};
+    use mrpc::{Message, Response};
 
     use super::*;
-
-    fn count_flag(args: &[String], flag: &str) -> usize {
-        args.iter().filter(|a| a.as_str() == flag).count()
-    }
 
     #[tokio::test]
     async fn disconnecting_one_client_leaves_shared_server_for_another() {
@@ -208,175 +291,72 @@ mod tests {
             else {
                 panic!("expected shutdown request");
             };
-            assert_eq!(
-                request.method,
-                hotki_protocol::rpc::HotkeyMethod::Shutdown.as_str()
-            );
+            assert_eq!(request.method, "shutdown");
             Message::Response(Response {
                 id: request.id,
-                result: Ok(Value::Boolean(true)),
+                result: Ok(mrpc::serialize_value(&()).expect("serialize unit")),
             })
             .encode(&mut second)
             .expect("encode shutdown response");
         });
 
         let path = socket_path.to_str().expect("utf8 socket");
-        let mut first = Client::new()
-            .with_connect_only()
-            .with_socket_path(path)
+        let first = Client::new_with_socket(path)
             .connect()
             .await
             .expect("connect first client");
-        let mut second = Client::new()
-            .with_connect_only()
-            .with_socket_path(path)
+        let mut second = Client::new_with_socket(path)
             .connect()
             .await
             .expect("connect second client");
 
-        first.disconnect().await.expect("disconnect first client");
-        assert!(!first.is_connected());
-        assert!(second.is_connected());
-        second
-            .shutdown_server()
-            .await
-            .expect("second client shutdown");
+        first.close().await.expect("disconnect first client");
+        second.shutdown().await.expect("second client shutdown");
 
         server.join().expect("shared server thread");
         let _ = fs::remove_file(socket_path);
     }
 
     #[test]
-    fn client_default_socket_path() {
-        let client = Client::new();
+    fn default_retry_policy_preserves_existing_timing_contract() {
+        let policy = Client::new_with_socket("/tmp/hotki.sock").retry_policy();
+
+        assert_eq!(policy.startup_poll_timeout, Duration::from_millis(1000));
+        assert_eq!(policy.startup_initial_delay, Duration::from_millis(10));
+        assert_eq!(policy.startup_max_delay, Duration::from_millis(100));
+        assert_eq!(policy.startup_delay_step, Duration::from_millis(10));
+        assert_eq!(policy.connect_timeout, Duration::from_secs(5));
+        assert_eq!(policy.connect_attempts, 5);
+        assert_eq!(policy.connect_retry_delay, Duration::from_millis(200));
+    }
+
+    #[test]
+    fn startup_poll_delay_caps_at_policy_maximum() {
+        let policy = RetryPolicy::default();
+
         assert_eq!(
-            client.managed_server.socket_path(),
-            crate::default_socket_path()
+            policy.next_startup_delay(Duration::from_millis(10)),
+            Duration::from_millis(20)
         );
-        // auto-spawn seeded
-        let cfg = client
-            .managed_server
-            .server_config()
-            .expect("server config");
-        let args = cfg.args();
-        assert!(args.iter().any(|a| a == "--server"));
-        // expect a single --socket pair
-        assert_eq!(count_flag(&args, "--socket"), 1);
-    }
-
-    #[test]
-    fn with_socket_path_updates_args_after_auto() {
-        let client = Client::new().with_socket_path("/tmp/custom.sock");
-        let cfg = client
-            .managed_server
-            .server_config()
-            .expect("server config");
-        // exactly one socket flag and value equals the client's socket_path
-        let args = cfg.args();
-        assert_eq!(count_flag(&args, "--socket"), 1);
-        let idx = args.iter().position(|a| a == "--socket").unwrap();
-        assert_eq!(args[idx + 1], "/tmp/custom.sock");
-    }
-
-    #[test]
-    fn with_socket_path_before_auto_then_auto() {
-        // Start connect-only (no server_config), change path, then enable auto
-        let client = Client::new()
-            .with_connect_only()
-            .with_socket_path("/tmp/early.sock")
-            .with_auto_spawn_server();
-        let cfg = client
-            .managed_server
-            .server_config()
-            .expect("server config");
-        let args = cfg.args();
-        assert_eq!(count_flag(&args, "--socket"), 1);
-        let idx = args.iter().position(|a| a == "--socket").unwrap();
-        assert_eq!(args[idx + 1], "/tmp/early.sock");
-        assert!(args.iter().any(|a| a == "--server"));
-    }
-
-    fn value_after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
-        let idx = args.iter().position(|a| a.as_str() == flag)?;
-        args.get(idx + 1).map(String::as_str)
-    }
-
-    #[test]
-    fn auto_spawn_idempotent_no_dup_flags() {
-        let client = Client::new()
-            .with_auto_spawn_server() // already auto; call again to test idempotency
-            .with_auto_spawn_server();
-        let cfg = client
-            .managed_server
-            .server_config()
-            .expect("server config");
-        // Only one --server, one --socket, one --parent-pid
-        let args = cfg.args();
-        assert_eq!(count_flag(&args, "--server"), 1);
-        assert_eq!(count_flag(&args, "--socket"), 1);
-        assert_eq!(count_flag(&args, "--parent-pid"), 1);
         assert_eq!(
-            value_after(&args, "--parent-pid"),
-            Some(process::id().to_string().as_str())
+            policy.next_startup_delay(Duration::from_millis(100)),
+            Duration::from_millis(100)
         );
     }
 
     #[test]
-    fn log_filter_order_independent() {
-        // filter before auto
-        let c1 = Client::new()
-            .with_connect_only()
-            .with_server_log_filter("a=info")
-            .with_auto_spawn_server();
-        let cfg1 = c1.managed_server.server_config().expect("server config");
-        let args1 = cfg1.args();
-        assert_eq!(count_flag(&args1, "--log-filter"), 1);
-        assert_eq!(value_after(&args1, "--log-filter"), Some("a=info"));
+    fn server_exit_before_connect_error_is_typed() {
+        let client = Client::new_with_socket("/tmp/hotki.sock");
 
-        // filter after auto
-        let c2 = Client::new()
-            .with_auto_spawn_server()
-            .with_server_log_filter("b=debug");
-        let cfg2 = c2.managed_server.server_config().expect("server config");
-        let args2 = cfg2.args();
-        assert_eq!(count_flag(&args2, "--log-filter"), 1);
-        assert_eq!(value_after(&args2, "--log-filter"), Some("b=debug"));
+        let Error::ServerExitedBeforeConnect {
+            socket_path,
+            status,
+        } = client.server_exited_before_connect(ExitStatus::from_raw(7 << 8))
+        else {
+            panic!("expected typed early-exit error");
+        };
 
-        // filter override
-        let c3 = Client::new()
-            .with_auto_spawn_server()
-            .with_server_log_filter("first")
-            .with_server_log_filter("second");
-        let cfg3 = c3.managed_server.server_config().expect("server config");
-        let args3 = cfg3.args();
-        assert_eq!(count_flag(&args3, "--log-filter"), 1);
-        assert_eq!(value_after(&args3, "--log-filter"), Some("second"));
-    }
-
-    #[test]
-    fn event_tap_flag_order_independent() {
-        let c1 = Client::new()
-            .with_connect_only()
-            .with_server_event_tap_enabled(false)
-            .with_auto_spawn_server();
-        let cfg1 = c1.managed_server.server_config().expect("server config");
-        let args1 = cfg1.args();
-        assert_eq!(count_flag(&args1, "--disable-event-tap"), 1);
-
-        let c2 = Client::new()
-            .with_auto_spawn_server()
-            .with_server_event_tap_enabled(false)
-            .with_server_event_tap_enabled(false);
-        let cfg2 = c2.managed_server.server_config().expect("server config");
-        let args2 = cfg2.args();
-        assert_eq!(count_flag(&args2, "--disable-event-tap"), 1);
-
-        let c3 = Client::new()
-            .with_auto_spawn_server()
-            .with_server_event_tap_enabled(false)
-            .with_server_event_tap_enabled(true);
-        let cfg3 = c3.managed_server.server_config().expect("server config");
-        let args3 = cfg3.args();
-        assert_eq!(count_flag(&args3, "--disable-event-tap"), 0);
+        assert_eq!(socket_path, "/tmp/hotki.sock");
+        assert!(status.contains('7'));
     }
 }

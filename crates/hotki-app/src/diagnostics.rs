@@ -166,7 +166,7 @@ impl DiagnosticSnapshot {
             },
             "bindings": { "count": self.binding_count },
             "delivery": {
-                "dropped_logs": self.delivery.dropped_logs,
+                "dropped_events": self.delivery.dropped_events,
                 "coalesced_snapshots": self.delivery.coalesced_snapshots,
             },
             "notifications": {
@@ -251,8 +251,8 @@ impl DiagnosticSnapshot {
         .expect("writing to String cannot fail");
         writeln!(
             report,
-            "delivery: dropped_logs={} coalesced_snapshots={}",
-            self.delivery.dropped_logs, self.delivery.coalesced_snapshots
+            "delivery: dropped_events={} coalesced_snapshots={}",
+            self.delivery.dropped_events, self.delivery.coalesced_snapshots
         )
         .expect("writing to String cannot fail");
         writeln!(

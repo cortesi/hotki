@@ -1,6 +1,3 @@
-#![warn(missing_docs)]
-#![warn(unsafe_op_in_unsafe_fn)]
-
 //! Minimal focus + display snapshot service for Hotki.
 //!
 //! Stage 3 of the WinOps removal collapses `hotki-world` into a read-only
@@ -12,6 +9,11 @@
 //! external tooling for window control. The exported surface is intentionally
 //! small and stable: [`WorldView`] for querying state, [`World`] helpers for
 //! spawning, and the data carriers defined below.
+#![allow(
+    clippy::missing_docs_in_private_items,
+    clippy::absolute_paths,
+    clippy::items_after_statements
+)]
 
 mod events;
 mod geometry;
@@ -49,5 +51,4 @@ impl World {
 }
 
 #[cfg(test)]
-#[path = "../tests/basic.rs"]
 mod integration_tests;

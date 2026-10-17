@@ -12,7 +12,7 @@ use nucleo::{
 
 /// Event emitted by the selector state machine when handling input.
 #[derive(Debug, Clone)]
-pub(crate) enum SelectorEvent {
+pub enum SelectorEvent {
     /// State changed; the UI should be updated.
     Update,
     /// Confirm a selected item.
@@ -25,7 +25,7 @@ pub(crate) enum SelectorEvent {
 
 /// Data captured when the selector confirms a selected item.
 #[derive(Debug, Clone)]
-pub(crate) struct SelectorSelection {
+pub struct SelectorSelection {
     /// Item selected by the user.
     pub(crate) item: SelectorItem,
     /// Query text used when the item was selected.
@@ -34,7 +34,7 @@ pub(crate) struct SelectorSelection {
 
 /// A single match candidate stored in the matcher.
 #[derive(Clone)]
-pub(crate) struct SelectorCandidate {
+pub struct SelectorCandidate {
     /// Stable identity for this candidate.
     pub(crate) id: u64,
     /// User-facing item data.
@@ -51,7 +51,7 @@ impl fmt::Debug for SelectorCandidate {
 }
 
 /// Wrapper around the nucleo matcher for selector items.
-pub(crate) struct SelectorMatcher {
+pub struct SelectorMatcher {
     nucleo: Nucleo<SelectorCandidate>,
     highlight_matcher: NucleoMatcher,
     last_query: String,
@@ -137,7 +137,7 @@ impl SelectorMatcher {
 }
 
 /// Interactive selector runtime state.
-pub(crate) struct SelectorState {
+pub struct SelectorState {
     pub(crate) config: SelectorConfig,
     pub(crate) matcher: SelectorMatcher,
     pub(crate) query: String,
@@ -492,7 +492,7 @@ fn printable_char_for_key(key: Key, shift: bool) -> Option<char> {
 }
 
 /// Return the set of chords that must be bound while a selector is active.
-pub(crate) fn selector_capture_chords() -> Vec<Chord> {
+pub fn selector_capture_chords() -> Vec<Chord> {
     let mut out = Vec::new();
 
     // Printable: a-z, 0-9, punctuation, and space.

@@ -2,8 +2,6 @@
 //!
 //! This crate defines the serializable message types and supporting
 //! structures that the backend server and the UI exchange.
-#![warn(missing_docs)]
-#![warn(unsafe_op_in_unsafe_fn)]
 
 /// Display geometry payloads.
 mod display;
@@ -50,9 +48,6 @@ pub mod ipc {
     pub fn ui_channel() -> (UiTx, UiRx) {
         mpsc::channel::<MsgToUI>(DEFAULT_UI_CHANNEL_CAPACITY)
     }
-
-    /// Codec for encoding/decoding UI messages used by the IPC layer.
-    pub mod codec;
 
     /// Heartbeat tuning parameters shared by client and server.
     ///

@@ -18,13 +18,13 @@ impl TryFrom<Scancode> for Key {
     type Error = ();
 
     fn try_from(value: Scancode) -> Result<Self, Self::Error> {
-        Key::from_keycode(value).ok_or(())
+        Self::from_keycode(value).ok_or(())
     }
 }
 
 impl From<Key> for Scancode {
     fn from(k: Key) -> Self {
-        k as u16
+        k as Self
     }
 }
 

@@ -3,13 +3,13 @@ mod tests {
     use std::path::Path;
 
     use crate::{
-        NotifyPos, parse_rgb,
-        style::{default_style, eval_style_source, overlay_raw},
+        NotifyPos, Style, parse_rgb,
+        style::{eval_style_source, overlay_raw},
     };
 
     #[test]
     fn style_overlay_hud_fields() {
-        let base = default_style().expect("default style");
+        let base = Style::default();
 
         let user_overlay = eval_style_source(
             r##"
@@ -36,7 +36,7 @@ mod tests {
 
     #[test]
     fn style_overlay_notify_fields() {
-        let base = default_style().expect("default style");
+        let base = Style::default();
 
         let user_overlay = eval_style_source(
             r##"

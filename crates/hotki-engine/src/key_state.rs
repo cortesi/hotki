@@ -18,7 +18,7 @@ struct KeyState {
 }
 
 /// State returned when a held key is released.
-pub(super) struct ReleasedKeyState {
+pub struct ReleasedKeyState {
     /// Chord retained from the initial key down.
     pub(super) chord: Chord,
     /// Whether the HUD requires a matching release event.
@@ -27,7 +27,7 @@ pub(super) struct ReleasedKeyState {
 
 /// Tracks key-down identity, repeat permission, and HUD notification state.
 #[derive(Clone, Default)]
-pub(super) struct KeyStateTracker {
+pub struct KeyStateTracker {
     /// Per-identifier state for currently held keys.
     states: Arc<Mutex<HashMap<String, KeyState>>>,
 }

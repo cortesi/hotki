@@ -1,4 +1,3 @@
-#![warn(missing_docs)]
 //! Shared ownership harness for launched Hotki app sessions.
 
 mod cargo_env;
@@ -14,5 +13,4 @@ pub mod server_drive;
 /// App process, RPC, and graceful-shutdown ownership.
 pub mod session;
 /// PID-scoped native window discovery and capture.
-#[path = "cases/ui/window_inspection.rs"]
 pub mod windows;

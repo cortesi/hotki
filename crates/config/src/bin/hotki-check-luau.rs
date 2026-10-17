@@ -15,8 +15,7 @@ use std::{
 };
 
 use config::{
-    LuauApiSurface, check_luau_config, check_luau_style_file, check_luau_style_source,
-    default_style_source, luau_api_surface,
+    LuauApiSurface, StyleProvenance, check_luau_config, check_luau_style_file, luau_api_surface,
 };
 
 /// Errors encountered during Luau corpus validation.
@@ -48,15 +47,6 @@ fn validate_workspace_luau(root_dir: &Path) -> Result<()> {
     println!("==> checked-in Luau API");
     let _ = luau_api_surface(LuauApiSurface::All);
 
-    println!("==> embedded default style");
-    let default_style_path = root_dir.join("crates/config/styles/default.luau");
-    check_luau_style_source(&default_style_path, default_style_source()).map_err(|source| {
-        CheckError::Luau {
-            path: default_style_path.clone(),
-            message: source.pretty(),
-        }
-    })?;
-
     println!("==> example style");
     let example_style_path = root_dir.join("examples/style.luau");
     let style_present =
@@ -82,7 +72,10 @@ fn validate_workspace_luau(root_dir: &Path) -> Result<()> {
                 .unwrap_or(path)
                 .to_string_lossy(),
             report.modules,
-            report.style
+            matches!(
+                report.resolved_style.provenance,
+                StyleProvenance::Override { .. }
+            )
         );
     }
 
@@ -101,7 +94,10 @@ fn validate_workspace_luau(root_dir: &Path) -> Result<()> {
             .unwrap_or(&screenshot_config_path)
             .to_string_lossy(),
         report.modules,
-        report.style
+        matches!(
+            report.resolved_style.provenance,
+            StyleProvenance::Override { .. }
+        )
     );
 
     Ok(())

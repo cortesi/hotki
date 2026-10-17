@@ -47,23 +47,23 @@ pub fn config_runtime_error(path: Option<PathBuf>, err: &RuntimeError) -> Error 
 }
 
 /// Convert a retained-runtime failure into the stable config error shape.
-pub fn config_retained_error(path: Option<PathBuf>, err: &LifecycleError) -> Error {
+pub fn config_retained_error(path: &Path, err: &LifecycleError) -> Error {
     match err {
-        LifecycleError::Runtime(error) => config_runtime_error(path, error),
-        LifecycleError::Exec(error) => config_validation(path, error),
+        LifecycleError::Runtime(error) => config_runtime_error(Some(path.to_path_buf()), error),
+        LifecycleError::Exec(error) => config_validation(Some(path.to_path_buf()), error),
         LifecycleError::StaleHandle { .. }
         | LifecycleError::InUse { .. }
         | LifecycleError::PermanentHandle { .. }
         | LifecycleError::Load(_)
         | LifecycleError::PreparedLoad(_)
-        | LifecycleError::BindEnvironment(_) => config_validation(path, err),
+        | LifecycleError::BindEnvironment(_) => config_validation(Some(path.to_path_buf()), err),
     }
 }
 
 /// Convert a protected script failure into a config error with a best-effort
 /// location.
 pub fn config_script_error<'s>(
-    default_path: Option<&Path>,
+    default_path: &Path,
     sources: &SourceMap,
     scope: &Scope<'s>,
     err: &ScriptError<'s>,
@@ -76,18 +76,17 @@ pub fn config_script_error<'s>(
     let (path, line, col) = first_traceback_location(err.traceback())
         .map(|(path, line)| {
             (
-                normalize_chunk_path(path, default_path.map(Path::to_path_buf)),
+                normalize_chunk_path(path, default_path),
                 Some(line),
                 Some(1),
             )
         })
-        .unwrap_or((default_path.map(Path::to_path_buf), None, None));
-    let excerpt = line.and_then(|line| {
-        config_source_excerpt(None, sources, path.as_ref(), line, col.unwrap_or(1))
-    });
+        .unwrap_or((default_path.to_path_buf(), None, None));
+    let excerpt =
+        line.and_then(|line| config_source_excerpt(sources, &path, line, col.unwrap_or(1)));
 
     Error::Validation {
-        path,
+        path: Some(path),
         line,
         col,
         message,
@@ -160,34 +159,24 @@ fn parse_location_prefix(line: &str) -> Option<(String, usize)> {
 }
 
 /// Convert VM traceback chunk names into user-facing filesystem paths.
-fn normalize_chunk_path(path: String, default_path: Option<PathBuf>) -> Option<PathBuf> {
-    match path.as_str() {
-        "<memory>" => None,
-        value if value.starts_with("[string ") => default_path,
-        _ => Some(PathBuf::from(path)),
+fn normalize_chunk_path(path: String, default_path: &Path) -> PathBuf {
+    if path.starts_with("[string ") {
+        default_path.to_path_buf()
+    } else {
+        PathBuf::from(path)
     }
 }
 
-/// Render an excerpt from either the source map or the in-memory root source.
+/// Render an excerpt from the source map.
 fn config_source_excerpt(
-    memory_source: Option<&str>,
     sources: &SourceMap,
-    path: Option<&PathBuf>,
+    path: &Path,
     line: usize,
     col: usize,
 ) -> Option<String> {
-    match path {
-        Some(path) => lock_unpoisoned(sources)
-            .get(path)
-            .map(|source| excerpt_at(source.as_ref(), line, col)),
-        None => memory_source
-            .map(|source| excerpt_at(source, line, col))
-            .or_else(|| {
-                lock_unpoisoned(sources)
-                    .get(&PathBuf::from("<memory>"))
-                    .map(|source| excerpt_at(source.as_ref(), line, col))
-            }),
-    }
+    lock_unpoisoned(sources)
+        .get(path)
+        .map(|source| excerpt_at(source.as_ref(), line, col))
 }
 
 /// Render checker diagnostics using user-source line numbers instead of prelude

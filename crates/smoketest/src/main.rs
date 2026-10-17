@@ -1,4 +1,3 @@
-#![allow(clippy::disallowed_methods)]
 //! Smoketest binary for Hotki. Provides UI/HUD validation tests.
 use clap::Parser;
 use logging as logshared;

@@ -2443,7 +2443,6 @@ name = "hotki-app-session"
 version = "0.1.0"
 dependencies = [
  "clap",
- "config",
  "core-foundation 0.10.1",
  "core-graphics 0.25.0",
  "hotki-protocol",
@@ -2455,7 +2454,6 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "parking_lot",
- "serde",
  "socket2",
  "thiserror 2.0.19",
  "tokio",
@@ -2501,7 +2499,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "crossbeam-channel",
- "futures",
  "hotki-engine",
  "hotki-protocol",
  "hotki-world",
@@ -2510,7 +2507,6 @@ dependencies = [
  "mac-hotkey",
  "mac-keycode",
  "mrpc",
- "once_cell",
  "parking_lot",
  "permissions",
  "rmp-serde",
@@ -3151,11 +3147,7 @@ dependencies = [
 name = "mac-keycode"
 version = "0.0.2"
 dependencies = [
- "anyhow",
- "proc-macro2",
- "quote",
  "serde",
- "syn 2.0.119",
 ]
 
 [[package]]
@@ -3260,7 +3252,9 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "rmp-serde",
  "rmpv",
+ "serde",
  "thiserror 2.0.19",
  "tokio",
  "tracing",
@@ -4717,6 +4711,7 @@ dependencies = [
  "libc",
  "ruau-bytecode",
  "ruau-declaration",
+ "ruau-highlight",
  "ruau-source",
  "ruau-syntax",
  "ruau-typecheck",
@@ -4744,10 +4739,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ruau-highlight"
+version = "0.1.0"
+dependencies = [
+ "ruau-syntax",
+]
+
+[[package]]
 name = "ruau-script-api"
 version = "0.1.0"
 dependencies = [
  "ruau-declaration",
+ "ruau-syntax",
  "schemars",
  "serde",
 ]
@@ -4784,7 +4787,6 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "foldhash",
- "pin-project-lite",
  "rmp-serde",
  "ruau-bytecode",
  "ruau-declaration",

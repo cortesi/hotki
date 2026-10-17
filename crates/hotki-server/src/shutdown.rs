@@ -11,7 +11,7 @@ use crate::loop_wake::{self, WakeEvent};
 
 /// Origin of a server shutdown request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ShutdownReason {
+pub enum ShutdownReason {
     /// The shutdown RPC was invoked.
     Rpc,
     /// The UI parent process exited.
@@ -31,7 +31,7 @@ pub(crate) enum ShutdownReason {
 
 /// One shared shutdown transition for the Tao and Tokio server lanes.
 #[derive(Clone)]
-pub(crate) struct ShutdownCoordinator {
+pub struct ShutdownCoordinator {
     requested: Arc<AtomicBool>,
     notify: Arc<Notify>,
 }

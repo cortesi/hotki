@@ -125,9 +125,8 @@ impl HandlerRef {
 impl SourcePos {
     /// Build a source position from ruau's caller-location metadata.
     pub(crate) fn from_location(location: SourceLocation) -> Self {
-        let path = (location.chunk_name != "<memory>").then(|| PathBuf::from(location.chunk_name));
         Self {
-            path,
+            path: Some(PathBuf::from(location.chunk_name)),
             line: Some(location.line as usize),
             col: Some(1),
         }

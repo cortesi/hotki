@@ -10,9 +10,9 @@ use ruau::{
 };
 
 use crate::{
-    Error, LuauApiSurface, StyleResolver, luau_api_surface,
+    Error, LuauApiSurface, Style, StyleProvenance, luau_api_surface,
     script::{diagnostics, loader::load_dynamic_config_with_style},
-    style::{ResolvedStyle, eval_style_source},
+    style::{ResolvedStyle, eval_style_source, overlay_raw, read_sibling_style_source},
 };
 
 /// Summary of a successful Luau validation run.
@@ -20,8 +20,6 @@ use crate::{
 pub struct LuauCheckReport {
     /// Number of checked behavior modules, including the entry module.
     pub modules: usize,
-    /// Whether a sibling `style.luau` file was validated.
-    pub style: bool,
     /// Effective style resolved while validating this candidate.
     pub resolved_style: ResolvedStyle,
 }
@@ -32,14 +30,24 @@ pub fn check_luau_config(path: &Path) -> Result<LuauCheckReport, Error> {
         path: Some(path.to_path_buf()),
         message: err.to_string(),
     })?;
-    let style_candidate = StyleResolver::from_config_path(&canonical)?.read_candidate()?;
-    let style = if let Some((path, source)) = &style_candidate.override_source {
-        analyze_style_file(path, source)?;
-        true
+    let resolved_style = if let Some((style_path, source)) = read_sibling_style_source(&canonical)?
+    {
+        analyze_style_file(&style_path, &source)?;
+        let overlay = eval_style_source(&source, &style_path)?;
+        let provenance_path = fs::canonicalize(&style_path).unwrap_or(style_path);
+        ResolvedStyle {
+            style: overlay_raw(Style::default(), &overlay),
+            provenance: StyleProvenance::Override {
+                path: provenance_path,
+            },
+        }
     } else {
-        false
+        ResolvedStyle {
+            style: Style::default(),
+            provenance: StyleProvenance::DefaultOnly,
+        }
     };
-    let config = load_dynamic_config_with_style(&canonical, style_candidate.resolve()?)?;
+    let config = load_dynamic_config_with_style(&canonical, resolved_style)?;
     let (entry_gas, validation_gas, retained_heap) = config.load_metrics();
     tracing::debug!(
         path = %canonical.display(),
@@ -51,7 +59,6 @@ pub fn check_luau_config(path: &Path) -> Result<LuauCheckReport, Error> {
 
     Ok(LuauCheckReport {
         modules: config.module_count(),
-        style,
         resolved_style: config.resolved_style(),
     })
 }
@@ -148,22 +155,13 @@ mod tests {
         ffi::OsStr,
         fs,
         path::{Path, PathBuf},
-        sync::atomic::{AtomicU64, Ordering},
     };
 
-    use super::{check_luau_config, check_luau_style_file};
+    use super::{StyleProvenance, check_luau_config, check_luau_style_file};
+    use crate::test_support::test_dir as create_test_dir;
 
     fn test_dir(name: &str) -> PathBuf {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tmp")
-            .join(format!("config-check-{name}-{id}"));
-        if root.exists() {
-            fs::remove_dir_all(&root).expect("remove stale tmp dir");
-        }
-        fs::create_dir_all(&root).expect("create tmp dir");
-        root
+        create_test_dir("check", name)
     }
 
     fn workspace_root() -> PathBuf {
@@ -581,7 +579,10 @@ end
         .expect("write root config");
 
         let report = check_luau_config(&root.join("config.luau")).expect("check config");
-        assert!(!report.style);
+        assert_eq!(
+            report.resolved_style.provenance,
+            StyleProvenance::DefaultOnly
+        );
     }
 
     #[test]
@@ -607,7 +608,10 @@ end
         .expect("write root config");
 
         let report = check_luau_config(&root.join("config.luau")).expect("check config");
-        assert!(!report.style);
+        assert_eq!(
+            report.resolved_style.provenance,
+            StyleProvenance::DefaultOnly
+        );
     }
 
     #[test]
@@ -641,7 +645,10 @@ end
         .expect("write root config");
 
         let report = check_luau_config(&root.join("config.luau")).expect("check config");
-        assert!(!report.style);
+        assert_eq!(
+            report.resolved_style.provenance,
+            StyleProvenance::DefaultOnly
+        );
     }
 
     #[test]
@@ -673,7 +680,10 @@ end
         .expect("write root config");
 
         let report = check_luau_config(&root.join("config.luau")).expect("check config");
-        assert!(!report.style);
+        assert_eq!(
+            report.resolved_style.provenance,
+            StyleProvenance::DefaultOnly
+        );
     }
 
     #[test]
@@ -712,7 +722,10 @@ end
         .expect("write root config");
 
         let report = check_luau_config(&root.join("config.luau")).expect("check config");
-        assert!(!report.style);
+        assert_eq!(
+            report.resolved_style.provenance,
+            StyleProvenance::DefaultOnly
+        );
     }
 
     #[test]
@@ -781,7 +794,10 @@ end
         .expect("write root config");
 
         let report = check_luau_config(&root.join("config.luau")).expect("check config");
-        assert!(!report.style);
+        assert_eq!(
+            report.resolved_style.provenance,
+            StyleProvenance::DefaultOnly
+        );
     }
 
     #[test]
@@ -801,7 +817,10 @@ return function(menu, ctx) end
         .expect("write style");
 
         let report = check_luau_config(&root.join("config.luau")).expect("check config");
-        assert!(report.style);
+        assert!(matches!(
+            report.resolved_style.provenance,
+            StyleProvenance::Override { .. }
+        ));
     }
 
     #[test]

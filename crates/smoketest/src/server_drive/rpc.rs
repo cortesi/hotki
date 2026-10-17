@@ -6,7 +6,7 @@ use hotki_protocol::{
     MsgToUI,
     rpc::{InjectKind, ServerStatusLite},
 };
-use hotki_server::{Client, Connection};
+use hotki_server::Connection;
 use tokio::{runtime::Runtime, time::timeout};
 
 use super::{DriverError, DriverResult};
@@ -23,12 +23,6 @@ impl<'a> ServerRpc<'a> {
     /// Wrap a runtime and active connection.
     pub(super) fn new(runtime: &'a Runtime, conn: &'a mut Connection) -> Self {
         Self { runtime, conn }
-    }
-
-    /// Wrap a runtime and the active connection inside a client.
-    pub(super) fn from_client(runtime: &'a Runtime, client: &'a mut Client) -> DriverResult<Self> {
-        let conn = client.connection().map_err(server_error)?;
-        Ok(Self::new(runtime, conn))
     }
 
     /// Fetch server status.
@@ -59,12 +53,9 @@ impl<'a> ServerRpc<'a> {
         kind: InjectKind,
         repeat: bool,
     ) -> DriverResult<()> {
-        let result = match (kind, repeat) {
-            (InjectKind::Down, true) => self.runtime.block_on(self.conn.inject_key_repeat(ident)),
-            (InjectKind::Down, false) => self.runtime.block_on(self.conn.inject_key_down(ident)),
-            (InjectKind::Up, _) => self.runtime.block_on(self.conn.inject_key_up(ident)),
-        };
-        result.map_err(server_error)
+        self.runtime
+            .block_on(self.conn.inject_key(ident, kind, repeat))
+            .map_err(server_error)
     }
 
     /// Fetch the binding identifiers currently reported by the server.
@@ -83,8 +74,8 @@ impl<'a> ServerRpc<'a> {
     }
 
     /// Return one queued event without waiting.
-    pub(super) fn try_recv_event(&mut self) -> DriverResult<Option<MsgToUI>> {
-        self.conn.try_recv_event().map_err(server_error)
+    pub(super) fn try_recv_event(&mut self) -> Option<MsgToUI> {
+        self.conn.try_recv_event()
     }
 
     /// Wait for one event until `remaining` elapses.
@@ -96,8 +87,10 @@ impl<'a> ServerRpc<'a> {
             .runtime
             .block_on(async { timeout(remaining, self.conn.recv_event()).await })
         {
-            Ok(Ok(event)) => Ok(Some(event)),
-            Ok(Err(err)) => Err(server_error(err)),
+            Ok(Some(event)) => Ok(Some(event)),
+            Ok(None) => Err(DriverError::ServerFailure {
+                message: "Event channel closed".into(),
+            }),
             Err(_) => Ok(None),
         }
     }
@@ -124,17 +117,15 @@ mod tests {
     #[test]
     fn server_error_preserves_typed_rpc_code() {
         let err = hotki_server::Error::Rpc {
-            method: "inject_key_down".to_string(),
-            failure: Box::new(
-                RpcFailure::new(RpcErrorCode::KeyNotBound, "missing").with_ident("cmd+k"),
-            ),
+            method: "inject_key".to_string(),
+            failure: Box::new(RpcFailure::new(RpcErrorCode::KeyNotBound, "missing")),
         };
 
         assert!(matches!(
             server_error(err),
             DriverError::ServerRpcFailure { failure }
                 if failure.code == RpcErrorCode::KeyNotBound
-                    && failure.payload.fields.ident.as_deref() == Some("cmd+k")
+                    && failure.message == "missing"
         ));
     }
 }

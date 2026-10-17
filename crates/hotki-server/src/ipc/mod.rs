@@ -7,14 +7,13 @@ mod client;
 pub use hotki_protocol::rpc;
 mod server;
 mod service;
-mod value;
 
-pub use client::{Connection, DeliveryStats};
-pub(crate) use server::IPCServer;
+pub use client::Connection;
+pub use server::IPCServer;
 
 /// Shared idle timer state exposed to both the Tao event loop and IPC service.
 #[derive(Debug)]
-pub(crate) struct IdleTimerState {
+pub struct IdleTimerState {
     timeout_secs: u64,
     armed: AtomicBool,
     deadline_ms: AtomicU64,
@@ -61,7 +60,7 @@ impl IdleTimerState {
 
 /// Immutable snapshot of the idle timer state.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct IdleTimerSnapshot {
+pub struct IdleTimerSnapshot {
     /// Configured timeout in seconds.
     pub timeout_secs: u64,
     /// True when the timer is currently armed.
@@ -92,9 +91,7 @@ fn encode_deadline(deadline: Instant) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use hotki_protocol::rpc::{HotkeyNotification, InjectKeyReq, InjectKind};
-
-    use super::*;
+    use hotki_protocol::rpc::{HotkeyNotification, HotkeyRequest, InjectKeyReq, InjectKind};
 
     #[test]
     fn notify_name_is_notify() {
@@ -103,13 +100,13 @@ mod tests {
 
     #[test]
     fn inject_key_roundtrip() {
-        let req = InjectKeyReq {
+        let req = HotkeyRequest::InjectKey(InjectKeyReq {
             ident: "shift+cmd+0".into(),
             kind: InjectKind::Down,
             repeat: false,
-        };
-        let v = client::enc_inject_key(&req).expect("encode");
-        let dec = service::dec_inject_key_param(&v).expect("decode inject");
+        });
+        let (method, params) = mrpc::encode_request(&req).expect("encode");
+        let dec: HotkeyRequest = mrpc::decode_request(&method, &params).expect("decode inject");
         assert_eq!(req, dec);
     }
 }

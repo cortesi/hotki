@@ -310,7 +310,7 @@ const SYS_INTERVAL_MS: u64 = 33; // ~30 repeats per second
 
 /// Direct process specification shared by shell and `exec` actions.
 #[derive(Clone)]
-pub(crate) struct ProcessSpec {
+pub struct ProcessSpec {
     /// Program path or bare program name.
     pub(crate) program: String,
     /// Literal process arguments.
@@ -480,7 +480,7 @@ impl ProcessRunContext {
 pub type OnRelayRepeat = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Callback type for observing process repeat ticks (used by tests/tools).
-pub(crate) type OnProcessRepeat = Arc<dyn Fn(&str) + Send + Sync>;
+pub type OnProcessRepeat = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Unified repeater that runs first-run immediately and then repeats while held
 #[derive(Clone)]

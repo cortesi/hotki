@@ -1,8 +1,6 @@
 use ruau::vm::ScriptError;
 
-use super::{
-    ActionCtx, ActionRepeatPermission, HandlerRef, LoadedConfig, ModeCtx, SelectorItem, diagnostics,
-};
+use super::{ActionCtx, ActionRepeatPermission, HandlerRef, LoadedConfig, ModeCtx, SelectorItem};
 use crate::Error;
 
 /// Result of executing a handler closure.
@@ -46,55 +44,28 @@ fn execute_invocation(
         HandlerInvocation::Selector { .. } => ActionRepeatPermission::Keyless,
     };
     let action_ctx = ActionCtx::new(ctx.clone(), repeat);
-    let mut script_error = None;
-    let path = cfg.path.clone();
-    let sources = cfg.sources.clone();
 
-    let options = LoadedConfig::entry_options();
-    let mut context = cfg.callback_context();
-    let step = cfg
-        .runtime
-        .step_with_context(&mut context, &options, |scope| {
-            let ctx_value =
-                super::host_userdata::action_context_userdata(scope, action_ctx.clone())?;
-            let handler = handler.func.resolve(scope)?;
-            let result: Result<(), ScriptError<'_>> = match invocation {
-                HandlerInvocation::Standard(_) => scope.call_protected(handler, ctx_value)?,
-                HandlerInvocation::Selector { item, query } => {
-                    let item_table = scope.create_table()?;
-                    item_table.set(scope, "label", item.label.clone())?;
-                    item_table.set(scope, "sublabel", item.sublabel.clone())?;
-                    item_table.set(scope, "data", item.data.fetch(scope)?)?;
-                    scope.call_protected(handler, (ctx_value, item_table, query.to_string()))?
-                }
-            };
-            if let Err(err) = result {
-                script_error = Some(diagnostics::config_script_error(
-                    path.as_deref(),
-                    &sources,
-                    scope,
-                    &err,
-                ));
+    let run_res = cfg.run_entry(|scope| {
+        let ctx_value = super::host_userdata::action_context_userdata(scope, action_ctx.clone())?;
+        let handler_fn = handler.func.resolve(scope)?;
+        let result: Result<(), ScriptError<'_>> = match invocation {
+            HandlerInvocation::Standard(_) => scope.call_protected(handler_fn, ctx_value)?,
+            HandlerInvocation::Selector { item, query } => {
+                let item_table = scope.create_table()?;
+                item_table.set(scope, "label", item.label.clone())?;
+                item_table.set(scope, "sublabel", item.sublabel.clone())?;
+                item_table.set(scope, "data", item.data.fetch(scope)?)?;
+                scope.call_protected(handler_fn, (ctx_value, item_table, query.to_string()))?
             }
-            Ok(())
-        });
+        };
+        Ok(result)
+    });
 
-    if let Some(err) = script_error {
+    if let Err(err) = run_res {
         action_ctx.invalidate();
-        drop(action_ctx);
-        cfg.synchronize_callbacks()?;
         return Err(err);
     }
-    if let Err(error) = step {
-        action_ctx.invalidate();
-        drop(action_ctx);
-        cfg.synchronize_callbacks()?;
-        return Err(diagnostics::config_retained_error(cfg.path.clone(), &error));
-    }
-    let result = collect_handler_result(&action_ctx);
-    drop(action_ctx);
-    cfg.synchronize_callbacks()?;
-    Ok(result)
+    Ok(collect_handler_result(&action_ctx))
 }
 
 /// Execute a handler closure and collect its queued effects.

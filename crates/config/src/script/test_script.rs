@@ -3,7 +3,6 @@ mod tests {
     use std::{
         fs,
         path::{Path, PathBuf},
-        sync::atomic::{AtomicU64, Ordering},
         time::{Duration, Instant},
     };
 
@@ -16,21 +15,21 @@ mod tests {
             NavRequest, RenderedState, RepeatSpec, SelectorItems,
             config::{SCRIPT_GAS_LIMIT, SCRIPT_MEMORY_LIMIT},
             handler::{execute_handler, execute_handler_with_permission, execute_selector_handler},
-            load_dynamic_config_from_string, render_stack,
+            render_stack,
         },
     };
 
+    use crate::test_support::test_dir as create_test_dir;
+
     fn test_dir(name: &str) -> PathBuf {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tmp")
-            .join(format!("config-script-{name}-{id}"));
-        if root.exists() {
-            fs::remove_dir_all(&root).expect("remove stale tmp dir");
-        }
-        fs::create_dir_all(&root).expect("create tmp dir");
-        root
+        create_test_dir("script", name)
+    }
+
+    fn load_test_config(name: &str, source: &str) -> Result<LoadedConfig, Error> {
+        let dir = test_dir(name);
+        let path = dir.join("config.luau");
+        fs::write(&path, source).expect("write test config");
+        load_dynamic_config(&path)
     }
 
     fn base_ctx(app: &str, hud: bool, depth: i64) -> ModeCtx {
@@ -126,9 +125,9 @@ mod tests {
             );
         }
 
-        let mut config = load_dynamic_config_from_string(
+        let mut config = load_test_config(
+            "dispatch-probe",
             "local a = hotki.actions\nreturn function(menu) menu:bind('a', 'stay', a.stay) end",
-            None,
         )
         .expect("load dispatch probe");
         let style = config.base_style();
@@ -136,7 +135,7 @@ mod tests {
         let mut stack = vec![root_frame(&config)];
         let rendered =
             render_stack(&mut config, &mut stack, &ctx, &style).expect("render dispatch probe");
-        let BindingKind::Handler(handler) = &find_binding(&rendered.rendered, "a").kind else {
+        let BindingKind::Handler(handler) = &find_binding(&rendered.state, "a").kind else {
             panic!("probe binding is not an action");
         };
         let handler = handler.clone();
@@ -171,7 +170,7 @@ mod tests {
             let rendered = render_stack(&mut config, &mut stack, &ctx, &style)
                 .expect("render Cortesi application route");
             let route_bindings: Vec<_> = rendered
-                .rendered
+                .state
                 .bindings
                 .iter()
                 .filter(|binding| matches!(binding.desc.as_str(), "brave" | "obsidian"))
@@ -186,7 +185,7 @@ mod tests {
             for chord in child_chords {
                 assert!(
                     child
-                        .rendered
+                        .state
                         .bindings
                         .iter()
                         .any(|binding| binding.chord == Chord::parse(chord).unwrap()),
@@ -205,13 +204,13 @@ mod tests {
         let mut stack = vec![root_frame(&config)];
         let root =
             render_stack(&mut config, &mut stack, &root_ctx, &style).expect("render Cortesi root");
-        push_mode(&mut stack, find_binding(&root.rendered, "shift+cmd+m"));
+        push_mode(&mut stack, find_binding(&root.state, "shift+cmd+m"));
 
         let music_ctx = base_ctx("Finder", true, 1);
         let music = render_stack(&mut config, &mut stack, &music_ctx, &style)
             .expect("render Cortesi music menu");
         for (chord, spec) in [("shift+h", "shift+h"), ("shift+l", "shift+l")] {
-            let binding = find_binding(&music.rendered, chord);
+            let binding = find_binding(&music.state, chord);
             assert!(binding.stays_in_mode(), "seek should stay for {chord}");
             let BindingKind::Handler(handler) = binding.kind.clone() else {
                 panic!("expected seek handler for {chord}");
@@ -244,7 +243,7 @@ end
 "#;
         fs::write(&root_path, root_source).expect("write root config");
 
-        let err = match load_dynamic_config_from_string(root_source, Some(root_path.clone())) {
+        let err = match load_dynamic_config(&root_path) {
             Ok(_) => panic!("expected imported config load to fail"),
             Err(err) => err,
         };
@@ -272,14 +271,12 @@ end
     #[test]
     fn entry_module_must_return_exactly_one_renderer() {
         for source in ["return nil", "return {}", "return function() end, true"] {
-            let error = match load_dynamic_config_from_string(source, None) {
+            let error = match load_test_config("entry-module-renderer", source) {
                 Ok(_) => panic!("invalid root return should fail: {source}"),
                 Err(error) => error,
             };
             assert!(
-                error
-                    .pretty()
-                    .contains("config.luau must return a ModeRenderer"),
+                error.pretty().contains("ModeRenderer"),
                 "unexpected error for {source}: {}",
                 error.pretty()
             );
@@ -301,7 +298,7 @@ end
 "#;
         fs::write(&path, source).expect("write root config");
 
-        let mut config = load_dynamic_config_from_string(source, Some(path)).expect("load config");
+        let mut config = load_dynamic_config(&path).expect("load config");
         let base_style = config.base_style();
         let mut stack = vec![root_frame(&config)];
         let rendered = render_stack(
@@ -311,7 +308,7 @@ end
             &base_style,
         )
         .expect("cached require renders");
-        assert_eq!(find_binding(&rendered.rendered, "a").desc, "cached");
+        assert_eq!(find_binding(&rendered.state, "a").desc, "cached");
     }
 
     #[test]
@@ -331,7 +328,7 @@ end
 "#;
         fs::write(&path, source).expect("write root config");
 
-        let mut config = load_dynamic_config_from_string(source, Some(path)).expect("load config");
+        let mut config = load_dynamic_config(&path).expect("load config");
         let base_style = config.base_style();
         let mut stack = vec![root_frame(&config)];
         let rendered = render_stack(
@@ -341,10 +338,7 @@ end
             &base_style,
         )
         .expect("computed cached require renders");
-        assert_eq!(
-            find_binding(&rendered.rendered, "a").desc,
-            "computed cached"
-        );
+        assert_eq!(find_binding(&rendered.state, "a").desc, "computed cached");
     }
 
     #[test]
@@ -361,7 +355,7 @@ end
 "#;
         fs::write(&path, source).expect("write root config");
 
-        let error = match load_dynamic_config_from_string(source, Some(path)) {
+        let error = match load_dynamic_config(&path) {
             Ok(_) => panic!("late uncached require should fail validation render"),
             Err(error) => error,
         };
@@ -381,7 +375,7 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let err = match load_dynamic_config_from_string(source, None) {
+        let err = match load_test_config("syntax-errors", source) {
             Ok(_) => panic!("expected config load to fail"),
             Err(err) => err,
         };
@@ -415,7 +409,7 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("dup-chord-first-wins", source).expect("load cfg");
         let base_style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
         let ctx = base_ctx("TestApp", false, 0);
@@ -429,7 +423,7 @@ end
                 ..
             }
         ));
-        assert_eq!(find_binding(&out.rendered, "a").desc, "first");
+        assert_eq!(find_binding(&out.state, "a").desc, "first");
     }
 
     #[test]
@@ -448,7 +442,7 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("menu-with-merges", source).expect("load cfg");
         let base_style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
         let root = render_stack(
@@ -459,18 +453,18 @@ end
         )
         .expect("render root");
 
-        let a = find_binding(&root.rendered, "a");
+        let a = find_binding(&root.state, "a");
         assert!(!a.flags.hidden);
         assert!(a.flags.global);
         assert!(!a.flags.stay);
 
-        let b = find_binding(&root.rendered, "b").clone();
+        let b = find_binding(&root.state, "b").clone();
         assert!(!b.flags.hidden);
         assert!(!b.flags.global);
         assert!(b.flags.stay);
         assert!(matches!(b.kind, BindingKind::Mode { capture: true, .. }));
 
-        let c = find_binding(&root.rendered, "c");
+        let c = find_binding(&root.state, "c");
         assert!(c.flags.hidden);
         assert!(c.flags.global);
         assert!(!c.flags.stay);
@@ -483,11 +477,11 @@ end
             &base_style,
         )
         .expect("render child");
-        let x = find_binding(&child.rendered, "x");
+        let x = find_binding(&child.state, "x");
         assert!(!x.flags.hidden);
         assert!(!x.flags.global);
         assert!(!x.flags.stay);
-        assert!(child.rendered.capture);
+        assert!(child.state.capture);
     }
 
     #[test]
@@ -505,7 +499,7 @@ return function(menu, ctx)
 end
 "#,
         ] {
-            let err = match load_dynamic_config_from_string(source, None) {
+            let err = match load_test_config("menu-with-diagnostics", source) {
                 Ok(_) => panic!("invalid menu:with use should fail"),
                 Err(err) => err,
             };
@@ -525,7 +519,7 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("auto-pop-empty", source).expect("load cfg");
         let base_style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(
@@ -535,7 +529,7 @@ end
             &base_style,
         )
         .expect("render root");
-        let mode_entry = find_binding(&out.rendered, "a").clone();
+        let mode_entry = find_binding(&out.state, "a").clone();
         push_mode(&mut stack, &mode_entry);
         let _ = render_stack(
             &mut cfg,
@@ -567,13 +561,13 @@ return function(menu, ctx)
     end
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("orphan-detection", source).expect("load cfg");
         let base_style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
 
         let out_a = render_stack(&mut cfg, &mut stack, &base_ctx("A", true, 0), &base_style)
             .expect("render A");
-        let entry = find_binding(&out_a.rendered, "a").clone();
+        let entry = find_binding(&out_a.state, "a").clone();
         push_mode(&mut stack, &entry);
 
         let _ = render_stack(&mut cfg, &mut stack, &base_ctx("B", true, 1), &base_style)
@@ -604,14 +598,14 @@ return function(menu, ctx)
 end
 "#;
         fs::write(&root_path, source).expect("write root config");
-        let mut cfg = load_dynamic_config_from_string(source, Some(root_path)).expect("load cfg");
+        let mut cfg = load_dynamic_config(&root_path).expect("load cfg");
         let base_style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
 
         let out = render_stack(&mut cfg, &mut stack, &base_ctx("A", true, 0), &base_style)
             .expect("render A");
 
-        assert_eq!(find_binding(&out.rendered, "a").desc, "child-a");
+        assert_eq!(find_binding(&out.state, "a").desc, "child-a");
     }
 
     #[test]
@@ -626,12 +620,12 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("handler-effects", source).expect("load cfg");
         let base_style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
         let ctx = base_ctx("TestApp", true, 0);
         let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-        let binding = find_binding(&out.rendered, "h");
+        let binding = find_binding(&out.state, "h");
         let BindingKind::Handler(handler) = &binding.kind else {
             panic!("expected handler binding");
         };
@@ -661,10 +655,10 @@ end
     fn action_library_matches_direct_context_calls_and_is_immutable() {
         let source = r#"
 local a = hotki.actions
-if pcall(function() hotki.actions = {} end) then
+if pcall(function() (hotki :: any).actions = {} end) then
     error("hotki table accepted replacement")
 end
-if pcall(function() a.pop = function() end end) then
+if pcall(function() (a :: any).pop = function() end end) then
     error("actions table accepted mutation")
 end
 
@@ -716,7 +710,8 @@ return function(menu, ctx)
     menu:bind("r", "select", select_action)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load action library");
+        let mut cfg =
+            load_test_config("action-library-matches", source).expect("load action library");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
@@ -725,11 +720,11 @@ end
         for chord in 'a'..='o' {
             let helper = chord.to_string();
             let direct = format!("shift+{chord}");
-            let BindingKind::Handler(helper) = find_binding(&out.rendered, &helper).kind.clone()
+            let BindingKind::Handler(helper) = find_binding(&out.state, &helper).kind.clone()
             else {
                 panic!("expected helper handler for {chord}");
             };
-            let BindingKind::Handler(direct) = find_binding(&out.rendered, &direct).kind.clone()
+            let BindingKind::Handler(direct) = find_binding(&out.state, &direct).kind.clone()
             else {
                 panic!("expected direct handler for {chord}");
             };
@@ -742,7 +737,7 @@ end
             assert_eq!(helper.stay, direct.stay);
         }
 
-        let BindingKind::Handler(push) = find_binding(&out.rendered, "p").kind.clone() else {
+        let BindingKind::Handler(push) = find_binding(&out.state, "p").kind.clone() else {
             panic!("expected push handler");
         };
         let pushed = execute_handler(&mut cfg, &push, &ctx).expect("run push helper");
@@ -752,7 +747,7 @@ end
                 if title.as_deref() == Some("child")
         ));
 
-        let BindingKind::Handler(hold) = find_binding(&out.rendered, "q").kind.clone() else {
+        let BindingKind::Handler(hold) = find_binding(&out.state, "q").kind.clone() else {
             panic!("expected hold handler");
         };
         let held = execute_handler(&mut cfg, &hold, &ctx).expect("run hold helper");
@@ -779,7 +774,7 @@ end
             );
         }
 
-        let BindingKind::Handler(select) = find_binding(&out.rendered, "r").kind.clone() else {
+        let BindingKind::Handler(select) = find_binding(&out.state, "r").kind.clone() else {
             panic!("expected select handler");
         };
         let selected = execute_handler(&mut cfg, &select, &ctx).expect("run select helper");
@@ -801,7 +796,7 @@ local exec_options = {
     args = { "%s", "before" },
     ok_notify = "success",
 }
-local exec_action = a.exec(exec_options)
+local exec_action = a.exec(exec_options :: any)
 exec_options.args[2] = "after"
 local with_separator = a.relay_with("cmd+shift++")
 local without_separator = a.relay_with("cmd+shift")
@@ -833,17 +828,17 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load action helpers");
+        let mut cfg =
+            load_test_config("action-helpers-parity", source).expect("load action helpers");
         let style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &style).expect("render helpers");
 
-        let BindingKind::Handler(exec_helper) = find_binding(&out.rendered, "a").kind.clone()
-        else {
+        let BindingKind::Handler(exec_helper) = find_binding(&out.state, "a").kind.clone() else {
             panic!("expected exec helper handler");
         };
-        let BindingKind::Handler(exec_direct) = find_binding(&out.rendered, "shift+a").kind.clone()
+        let BindingKind::Handler(exec_direct) = find_binding(&out.state, "shift+a").kind.clone()
         else {
             panic!("expected direct exec handler");
         };
@@ -864,8 +859,7 @@ end
         }
 
         for (helper_chord, expected) in [("b", "cmd+shift+6"), ("c", "cmd+shift+7")] {
-            let BindingKind::Handler(handler) =
-                find_binding(&out.rendered, helper_chord).kind.clone()
+            let BindingKind::Handler(handler) = find_binding(&out.state, helper_chord).kind.clone()
             else {
                 panic!("expected relay helper handler");
             };
@@ -878,8 +872,7 @@ end
         }
 
         for chord in ["e", "shift+e"] {
-            let BindingKind::Handler(handler) = find_binding(&out.rendered, chord).kind.clone()
-            else {
+            let BindingKind::Handler(handler) = find_binding(&out.state, chord).kind.clone() else {
                 panic!("expected targeted relay handler");
             };
             let result = execute_handler(&mut cfg, &handler, &ctx).expect("run targeted relay");
@@ -890,7 +883,7 @@ end
             ));
         }
 
-        let BindingKind::Handler(launch) = find_binding(&out.rendered, "d").kind.clone() else {
+        let BindingKind::Handler(launch) = find_binding(&out.state, "d").kind.clone() else {
             panic!("expected launcher handler");
         };
         let result = execute_handler(&mut cfg, &launch, &ctx).expect("run launcher");
@@ -912,12 +905,12 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load config");
+        let mut cfg = load_test_config("targeted-relay-empty", source).expect("load config");
         let style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &style).expect("render config");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "a").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "a").kind.clone() else {
             panic!("expected handler");
         };
 
@@ -929,7 +922,7 @@ end
     fn renderer_helpers_are_ordered_contextual_and_immutable() {
         let source = r#"
 local r = hotki.renderers
-if pcall(function() r.combine = function() end end) then
+if pcall(function() (r :: any).combine = function() end end) then
     error("renderers table accepted mutation")
 end
 
@@ -947,21 +940,21 @@ return r.combine(
     end)
 )
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load renderers");
+        let mut cfg = load_test_config("renderer-helpers", source).expect("load renderers");
         let style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
         let finder = render_stack(&mut cfg, &mut stack, &base_ctx("Finder", true, 0), &style)
             .expect("render Finder");
-        assert_eq!(finder.rendered.bindings.len(), 2);
-        assert_eq!(finder.rendered.bindings[0].desc, "base");
-        assert_eq!(finder.rendered.bindings[1].desc, "exact");
+        assert_eq!(finder.state.bindings.len(), 2);
+        assert_eq!(finder.state.bindings[0].desc, "base");
+        assert_eq!(finder.state.bindings[1].desc, "exact");
         assert_eq!(finder.warnings.len(), 1, "all matching routes should run");
-        assert!(finder.rendered.bindings[0].pos.is_some());
+        assert!(finder.state.bindings[0].pos.is_some());
 
         let other = render_stack(&mut cfg, &mut stack, &base_ctx("Safari", true, 0), &style)
             .expect("rerender Safari");
-        assert_eq!(other.rendered.bindings.len(), 1);
-        assert_eq!(other.rendered.bindings[0].desc, "base");
+        assert_eq!(other.state.bindings.len(), 1);
+        assert_eq!(other.state.bindings[0].desc, "base");
         assert!(other.warnings.is_empty());
     }
 
@@ -993,12 +986,12 @@ return function(menu, ctx)
     end
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load window config");
+        let mut cfg = load_test_config("window-context", source).expect("load window config");
         let style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &style).expect("render window config");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "w").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "w").kind.clone() else {
             panic!("expected window handler");
         };
 
@@ -1023,7 +1016,7 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load nil config");
+        let mut cfg = load_test_config("nil-window-handler", source).expect("load nil config");
         let style = cfg.base_style();
         let ctx = ModeCtx {
             window: None,
@@ -1032,7 +1025,7 @@ end
         };
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &style).expect("render nil config");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "w").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "w").kind.clone() else {
             panic!("expected nil-window handler");
         };
 
@@ -1061,12 +1054,12 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load exec config");
+        let mut cfg = load_test_config("exec-parser", source).expect("load exec config");
         let style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &style).expect("render exec config");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "e").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "e").kind.clone() else {
             panic!("expected exec handler");
         };
         let result = execute_handler(&mut cfg, &handler, &ctx).expect("execute exec handler");
@@ -1091,11 +1084,12 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(unknown, None).expect("load unknown config");
+        let mut cfg =
+            load_test_config("exec-parser-unknown", unknown).expect("load unknown config");
         let style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &style).expect("render unknown config");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "e").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "e").kind.clone() else {
             panic!("expected unknown-field handler");
         };
         let error = execute_handler(&mut cfg, &handler, &ctx).expect_err("unknown field rejected");
@@ -1115,7 +1109,7 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("replaced-callbacks", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
@@ -1156,10 +1150,9 @@ end
 "#
             )
         };
-        let mut left =
-            load_dynamic_config_from_string(&source("left"), None).expect("load left cfg");
+        let mut left = load_test_config("isolated-left", &source("left")).expect("load left cfg");
         let mut right =
-            load_dynamic_config_from_string(&source("right"), None).expect("load right cfg");
+            load_test_config("isolated-right", &source("right")).expect("load right cfg");
         let ctx = base_ctx("TestApp", true, 0);
         let mut left_stack = vec![root_frame(&left)];
         let mut right_stack = vec![root_frame(&right)];
@@ -1168,12 +1161,12 @@ end
         let right_rendered = render_stack(&mut right, &mut right_stack, &ctx, &Style::default())
             .expect("render right");
         let BindingKind::Handler(left_handler) =
-            find_binding(&left_rendered.rendered, "h").kind.clone()
+            find_binding(&left_rendered.state, "h").kind.clone()
         else {
             panic!("expected left handler");
         };
         let BindingKind::Handler(right_handler) =
-            find_binding(&right_rendered.rendered, "h").kind.clone()
+            find_binding(&right_rendered.state, "h").kind.clone()
         else {
             panic!("expected right handler");
         };
@@ -1209,16 +1202,16 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("handler-poison-recover", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
         let rendered =
             render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render handlers");
-        let BindingKind::Handler(bad) = find_binding(&rendered.rendered, "b").kind.clone() else {
+        let BindingKind::Handler(bad) = find_binding(&rendered.state, "b").kind.clone() else {
             panic!("expected bad handler");
         };
-        let BindingKind::Handler(good) = find_binding(&rendered.rendered, "g").kind.clone() else {
+        let BindingKind::Handler(good) = find_binding(&rendered.state, "g").kind.clone() else {
             panic!("expected good handler");
         };
 
@@ -1238,7 +1231,7 @@ return function(menu, ctx)
     menu:bind("h", "handler", action.reload_config)
 end
 "#;
-        let err = match load_dynamic_config_from_string(source, None) {
+        let err = match load_test_config("action-global-fails", source) {
             Ok(_) => panic!("load should fail"),
             Err(err) => err,
         };
@@ -1251,17 +1244,17 @@ end
         let source = r#"
 return function(menu, ctx)
     menu:bind("h", "handler", function(actx)
-        actx:exec(function(inner)
-        end)
+        actx:exec((function(inner)
+        end) :: any)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("ctx-exec-fails", source).expect("load cfg");
         let base_style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
         let ctx = base_ctx("TestApp", true, 0);
         let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-        let BindingKind::Handler(handler) = &find_binding(&out.rendered, "h").kind else {
+        let BindingKind::Handler(handler) = &find_binding(&out.state, "h").kind else {
             panic!("expected handler binding");
         };
 
@@ -1278,17 +1271,17 @@ return function(menu, ctx)
         actx:select({
             title = "Run",
             placeholder = "Search...",
-            items = {
+            items = ({
                 "Safari",
                 { label = "Chrome", sublabel = "/Applications/Chrome.app", data = 123 },
-            },
+            } :: any),
             on_select = function(select_ctx, item, query)
             end,
         })
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("selector-action", source).expect("load cfg");
         let base_style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(
@@ -1298,7 +1291,7 @@ end
             &base_style,
         )
         .expect("render");
-        let binding = find_binding(&out.rendered, "a");
+        let binding = find_binding(&out.state, "a");
         let BindingKind::Handler(handler) = &binding.kind else {
             panic!("expected handler binding");
         };
@@ -1338,7 +1331,7 @@ return function(menu, ctx)
     })
 end
 "#;
-        let err = match load_dynamic_config_from_string(source, None) {
+        let err = match load_test_config("binding-options-reject-repeat", source) {
             Ok(_) => panic!("load should fail"),
             Err(err) => err,
         };
@@ -1362,12 +1355,12 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("until-keyup-queues", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "r").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "r").kind.clone() else {
             panic!("expected handler binding");
         };
 
@@ -1406,12 +1399,12 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("until-keyup-second-rejected", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "r").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "r").kind.clone() else {
             panic!("expected handler binding");
         };
 
@@ -1439,15 +1432,16 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg =
+            load_test_config("action-ctx-invalid-after-return", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-        let BindingKind::Handler(store) = find_binding(&out.rendered, "s").kind.clone() else {
+        let BindingKind::Handler(store) = find_binding(&out.state, "s").kind.clone() else {
             panic!("expected store handler");
         };
-        let BindingKind::Handler(use_stored) = find_binding(&out.rendered, "u").kind.clone() else {
+        let BindingKind::Handler(use_stored) = find_binding(&out.state, "u").kind.clone() else {
             panic!("expected use handler");
         };
 
@@ -1476,12 +1470,13 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg =
+            load_test_config("selector-handler-until-keyup-rejected", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "s").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "s").kind.clone() else {
             panic!("expected handler binding");
         };
         let result = execute_handler(&mut cfg, &handler, &ctx).expect("execute handler");
@@ -1514,12 +1509,12 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("repeated-action-rejects-nested", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", true, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "r").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "r").kind.clone() else {
             panic!("expected handler binding");
         };
 
@@ -1551,7 +1546,7 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("submenu-volume-actions", source).expect("load cfg");
         let base_style = cfg.base_style();
         let mut stack = vec![root_frame(&cfg)];
         let root = render_stack(
@@ -1561,26 +1556,14 @@ end
             &base_style,
         )
         .expect("render root");
-        let binding = find_binding(&root.rendered, "m").clone();
+        let binding = find_binding(&root.state, "m").clone();
         push_mode(&mut stack, &binding);
 
         let ctx = base_ctx("TestApp", true, 1);
         let child = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render child");
-        assert_handler_execs(
-            &mut cfg,
-            &child.rendered,
-            "k",
-            &ctx,
-            &Action::ChangeVolume(5),
-        );
-        assert_handler_execs(
-            &mut cfg,
-            &child.rendered,
-            "j",
-            &ctx,
-            &Action::ChangeVolume(-5),
-        );
-        assert_handler_execs(&mut cfg, &child.rendered, "1", &ctx, &Action::SetVolume(50));
+        assert_handler_execs(&mut cfg, &child.state, "k", &ctx, &Action::ChangeVolume(5));
+        assert_handler_execs(&mut cfg, &child.state, "j", &ctx, &Action::ChangeVolume(-5));
+        assert_handler_execs(&mut cfg, &child.state, "1", &ctx, &Action::SetVolume(50));
     }
 
     #[test]
@@ -1594,7 +1577,8 @@ return function(menu, ctx)
     end)
 end
 "##;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg =
+            load_test_config("render-uses-resolved-base-style", source).expect("load cfg");
         let mut base_style = cfg.base_style();
         base_style.hud.bg = (1, 2, 3);
         let mut stack = vec![root_frame(&cfg)];
@@ -1605,7 +1589,7 @@ end
             &base_style,
         )
         .expect("render root");
-        let entry = find_binding(&out_root.rendered, "a").clone();
+        let entry = find_binding(&out_root.state, "a").clone();
         push_mode(&mut stack, &entry);
         let out_child = render_stack(
             &mut cfg,
@@ -1615,9 +1599,9 @@ end
         )
         .expect("render child");
 
-        assert_eq!(out_child.rendered.style.hud.bg, (1, 2, 3));
+        assert_eq!(out_child.state.style.hud.bg, (1, 2, 3));
         let row = out_child
-            .rendered
+            .state
             .hud_rows
             .iter()
             .find(|row| row.chord.to_string() == "x")
@@ -1641,14 +1625,14 @@ return function(menu, ctx)
     end
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("budget-resets", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", false, 0);
 
         for _ in 0..32 {
             let mut stack = vec![root_frame(&cfg)];
             let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-            assert_eq!(find_binding(&out.rendered, "a").desc, "loop");
+            assert_eq!(find_binding(&out.state, "a").desc, "loop");
         }
     }
 
@@ -1672,20 +1656,20 @@ return function(menu, ctx)
     menu:bind("a", "Selector", function(actx)
         actx:select({
             title = "Run Application",
-            items = synthetic_applications(),
+            items = synthetic_applications() :: any,
             on_select = function(select_ctx, item, query)
             end,
         })
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("reclaims-selector-tables", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", false, 0);
         let mut stack = vec![root_frame(&cfg)];
 
         let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "a").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "a").kind.clone() else {
             panic!("expected handler binding");
         };
         let result = execute_handler(&mut cfg, &handler, &ctx).expect("execute handler");
@@ -1714,12 +1698,12 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("reclaims-tables", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", false, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "h").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "h").kind.clone() else {
             panic!("expected handler binding");
         };
 
@@ -1763,12 +1747,12 @@ return function(menu, ctx)
     end)
 end
 "#;
-        let mut cfg = load_dynamic_config_from_string(source, None).expect("load cfg");
+        let mut cfg = load_test_config("selector-reclaims-tables", source).expect("load cfg");
         let base_style = cfg.base_style();
         let ctx = base_ctx("TestApp", false, 0);
         let mut stack = vec![root_frame(&cfg)];
         let out = render_stack(&mut cfg, &mut stack, &ctx, &base_style).expect("render");
-        let BindingKind::Handler(handler) = find_binding(&out.rendered, "a").kind.clone() else {
+        let BindingKind::Handler(handler) = find_binding(&out.state, "a").kind.clone() else {
             panic!("expected handler binding");
         };
         let result = execute_handler(&mut cfg, &handler, &ctx).expect("execute handler");

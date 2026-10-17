@@ -6,6 +6,9 @@ edition.workspace = true
 description = "A general-purpose global hotkey manager"
 license = "MIT"
 
+[lints]
+workspace = true
+
 [dependencies]
 mac-hotkey = { path = "../mac-hotkey" }
 hotki-protocol = { path = "../hotki-protocol" }
@@ -14,23 +17,22 @@ permissions = { path = "../permissions" }
 hotki-engine = { path = "../hotki-engine" }
 hotki-world = { path = "../hotki-world" }
 
-tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "test-util"] }
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
 serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tao = "0.35.0"
-once_cell = { workspace = true }
 libc = { workspace = true }
 rmp-serde = { workspace = true }
 mrpc = { workspace = true }
 async-trait = { workspace = true }
 crossbeam-channel = { workspace = true }
-futures = { workspace = true }
 parking_lot = { workspace = true }
 mac-keycode = { path = "../mac-keycode" }
 
 [dev-dependencies]
 hotki-world = { path = "../hotki-world", features = ["test-utils"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [package.metadata.cargo-machete]
 ignored = []

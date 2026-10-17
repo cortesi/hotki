@@ -12,20 +12,21 @@
 //! assigned the exact hardware codes. Variant names are normalized (ANSI_
 //! stripped; digits prefixed with `Digit`). Values are hex and the enum is
 //! `repr(u16)`.
-
-#![warn(missing_docs)]
-#![warn(unsafe_op_in_unsafe_fn)]
-
+/// Hardware key definitions.
 mod key;
 pub use key::Key;
 
+/// Key specification parsing and formatting.
 mod spec;
 
+/// Modifier key representations and flags.
 mod modifiers;
 pub use modifiers::{Modifier, modifiers_from_cg_flags};
 
+/// Chord representation and canonical string formatting.
 mod chord;
 pub use chord::Chord;
 
+/// Hardware scancode representation and conversions.
 mod scancode;
 pub use scancode::Scancode;

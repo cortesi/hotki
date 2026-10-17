@@ -7,7 +7,7 @@ use ruau::vm::ScriptError;
 use tracing::warn;
 
 use super::{
-    Binding, BindingKind, Effect, LoadedConfig, ModeCtx, ModeFrame, RenderedState, diagnostics,
+    Binding, BindingKind, Effect, LoadedConfig, ModeCtx, ModeFrame, RenderedState,
     types::{HudRow, SourcePos},
 };
 use crate::{Error, NotifyKind, Style, error::excerpt_at};
@@ -16,7 +16,7 @@ use crate::{Error, NotifyKind, Style, error::excerpt_at};
 #[derive(Debug, Clone)]
 pub struct RenderOutput {
     /// Fully rendered state snapshot.
-    pub rendered: RenderedState,
+    pub state: RenderedState,
     /// Warning effects emitted during rendering.
     pub warnings: Vec<Effect>,
 }
@@ -33,18 +33,6 @@ struct ModeView {
 /// Render the full mode stack, applying empty/orphan truncation and producing
 /// HUD rows.
 pub fn render_stack(
-    cfg: &mut LoadedConfig,
-    stack: &mut Vec<ModeFrame>,
-    ctx: &ModeCtx,
-    base_style: &Style,
-) -> Result<RenderOutput, Error> {
-    let result = render_stack_inner(cfg, stack, ctx, base_style);
-    let synchronized = cfg.synchronize_callbacks();
-    result.and_then(|output| synchronized.map(|()| output))
-}
-
-/// Render the full mode stack without managing the retained VM heap boundary.
-fn render_stack_inner(
     cfg: &mut LoadedConfig,
     stack: &mut Vec<ModeFrame>,
     ctx: &ModeCtx,
@@ -88,8 +76,10 @@ fn render_stack_inner(
     let bindings = flatten_bindings(stack);
     let hud_rows = build_hud_rows(&bindings);
 
+    cfg.synchronize_callbacks()?;
+
     Ok(RenderOutput {
-        rendered: RenderedState {
+        state: RenderedState {
             bindings,
             hud_rows,
             style: base_style.clone(),
@@ -106,41 +96,17 @@ fn render_mode(
     ctx: &ModeCtx,
 ) -> Result<(ModeView, Vec<Effect>), Error> {
     let builder = super::host_userdata::ModeBuilder::new_for_render(frame.capture);
-    let mut script_error = None;
-    let path = cfg.path.clone();
-    let sources = cfg.sources.clone();
-
-    let options = LoadedConfig::entry_options();
-    let mut context = cfg.callback_context();
-    let step = cfg
-        .runtime
-        .step_with_context(&mut context, &options, |scope| {
-            let builder_value =
-                super::host_userdata::mode_builder_userdata(scope, builder.clone())?;
-            let ctx_value = super::host_userdata::mode_context_userdata(scope, ctx.clone())?;
-            let render = frame.closure.func.resolve(scope)?;
-            let result: Result<(), ScriptError<'_>> =
-                scope.call_protected(render, (builder_value, ctx_value))?;
-            if let Err(err) = result {
-                script_error = Some(diagnostics::config_script_error(
-                    path.as_deref(),
-                    &sources,
-                    scope,
-                    &err,
-                ));
-            }
-            Ok(())
-        });
-
-    if let Some(err) = script_error {
-        drop(builder);
-        return Err(err);
-    }
-
-    step.map_err(|err| diagnostics::config_retained_error(cfg.path.clone(), &err))?;
+    let render_fn = frame.closure.func.clone();
+    cfg.run_entry(|scope| {
+        let builder_value = super::host_userdata::mode_builder_userdata(scope, builder.clone())?;
+        let ctx_value = super::host_userdata::mode_context_userdata(scope, ctx.clone())?;
+        let render = render_fn.resolve(scope)?;
+        let result: Result<(), ScriptError<'_>> =
+            scope.call_protected(render, (builder_value, ctx_value))?;
+        Ok(result)
+    })?;
 
     let (bindings, capture) = builder.finish();
-    cfg.synchronize_callbacks()?;
     let (bindings, warnings) = dedup_mode_bindings(cfg, &bindings);
 
     Ok((ModeView { bindings, capture }, warnings))

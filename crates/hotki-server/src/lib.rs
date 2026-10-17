@@ -1,5 +1,3 @@
-#![warn(missing_docs)]
-#![deny(clippy::disallowed_methods)]
 //! Internal hotkey server integration for Hotki.
 //!
 //! This crate provides a thin server/client layer around the core engine to
@@ -44,7 +42,15 @@
 //!   the server emits notifications and status fields to guide the user. On
 //!   macOS this commonly means granting Accessibility, Input Monitoring, and
 //!   Screen Recording permissions in System Settings.
-#![warn(unsafe_op_in_unsafe_fn)]
+#![allow(
+    clippy::missing_docs_in_private_items,
+    clippy::absolute_paths,
+    clippy::let_underscore_must_use,
+    clippy::self_named_module_files,
+    clippy::needless_pass_by_value,
+    clippy::multiple_inherent_impl,
+    clippy::needless_pass_by_ref_mut
+)]
 
 use std::{env, path::PathBuf, process::id, sync::OnceLock};
 
@@ -52,16 +58,15 @@ mod client;
 mod error;
 mod ipc;
 mod loop_wake;
-mod managed_server;
 mod process;
 mod server;
 mod shutdown;
 
 mod util;
 
-pub use client::Client;
+pub use client::{Client, SpawnOptions};
 pub use error::{Error, Result};
-pub use ipc::{Connection, DeliveryStats, rpc::WorldSnapshotLite};
+pub use ipc::{Connection, rpc::WorldSnapshotLite};
 pub use server::Server;
 
 /// Return the per-user runtime directory used for IPC socket files.

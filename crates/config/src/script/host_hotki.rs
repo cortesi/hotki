@@ -1,6 +1,6 @@
 //! Native Luau `hotki` library implementation.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use ruau::{
     declaration::DeclarationSource,
@@ -8,7 +8,17 @@ use ruau::{
     vm::{MultiValue, NativeModule, RuntimeError, Scope, ScopedValue, Table},
 };
 
-use super::{SelectorItem, apps, host_runtime::SharedApplicationCache, util::lock_unpoisoned};
+use super::{SelectorItem, apps, util::lock_unpoisoned};
+
+/// Application cache shared by native host functions installed into one VM.
+pub(super) type SharedApplicationCache = Arc<Mutex<ApplicationCache>>;
+
+/// Cached application selector items for one loaded configuration.
+#[derive(Debug, Clone, Default)]
+pub(super) struct ApplicationCache {
+    /// Items discovered on the first `hotki.applications` call.
+    pub(super) items: Option<Arc<[SelectorItem]>>,
+}
 
 /// Pure-Luau implementation installed as the typed `hotki.actions` value.
 const ACTIONS_SOURCE: &[u8] = include_bytes!("../../luau/actions.luau");

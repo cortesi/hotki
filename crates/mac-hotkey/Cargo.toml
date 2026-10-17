@@ -6,6 +6,9 @@ description = "macOS-only global hotkey manager with repeat support"
 license = "MIT"
 authors = ["Aldo Cortesi <aldo@corte.si>"]
 
+[lints]
+workspace = true
+
 [lib]
 doctest = false
 name = "mac_hotkey"

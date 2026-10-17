@@ -10,7 +10,7 @@ use eframe::{App, CreationContext};
 use egui::Context;
 use eguidev::DevMcp;
 use hotki_protocol::{
-    DisplaysSnapshot, HudState, InputHealth, MsgToUI, NotifyConfig, Style, Toggle,
+    DisplaysSnapshot, HudState, InputHealth, MsgToUI, NotifyConfig, NotifyKind, Style, Toggle,
 };
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy,
@@ -26,6 +26,7 @@ use crate::{
     harness_control::{PresentationExpectation, PresentationRequest},
     health::{PrimaryAction, RuntimeHealth},
     hud::Hud,
+    logs,
     logs_window::LogsWindow,
     main_window::{MainWindow, MainWindowCommand},
     notification::NotificationCenter,
@@ -67,6 +68,15 @@ pub enum UiCommand {
     SetPermissionStatusOverride(Option<PermissionsStatus>),
     /// Override notification presentation for deterministic devtools fixtures.
     SetNotificationPresentationOverride(Option<Box<NotificationPresentation>>),
+    /// Show an in-app notice notification.
+    Notice {
+        /// Severity of the notice.
+        kind: NotifyKind,
+        /// Notification title.
+        title: String,
+        /// Notification body text.
+        text: String,
+    },
     /// Override HUD presentation for deterministic devtools fixtures.
     SetHudPresentationOverride(Option<Box<HudPresentation>>),
 }
@@ -290,6 +300,7 @@ impl HotkiApp {
 
         let mut permissions = PermissionsHelp::new();
         permissions.set_control_sender(bootstrap.tx_ctrl.clone());
+        permissions.set_ui_sender(bootstrap.tx_ui.clone());
 
         let metrics = DisplayMetrics::default();
         let mut hud = Hud::new(&bootstrap.initial_style.hud);
@@ -449,6 +460,10 @@ impl HotkiApp {
             UiCommand::SetHudPresentationOverride(presentation) => {
                 self.set_hud_presentation_override(presentation);
             }
+            UiCommand::Notice { kind, title, text } => {
+                logs::push_client_notification(kind, &title, &text);
+                self.notifications.push(kind, title, text);
+            }
         }
         ctx.request_repaint();
     }
@@ -585,13 +600,10 @@ impl HotkiApp {
                 };
                 if !activate_running_application(owner.pid) {
                     let text = format!("{} may no longer be running.", owner.app_name);
-                    if let Err(error) = self.tx_ctrl.send(ControlMsg::Notice {
-                        kind: hotki_protocol::NotifyKind::Warn,
-                        title: "Could not open blocking app".to_string(),
-                        text,
-                    }) {
-                        tracing::warn!(?error, "failed to report Secure Input owner activation");
-                    }
+                    let title = "Could not open blocking app".to_string();
+                    logs::push_client_notification(hotki_protocol::NotifyKind::Warn, &title, &text);
+                    self.notifications
+                        .push(hotki_protocol::NotifyKind::Warn, title, text);
                 }
             }
             MainWindowCommand::Primary(PrimaryAction::OpenPermissions) => {

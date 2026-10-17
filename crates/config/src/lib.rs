@@ -1,6 +1,4 @@
 //! Shared configuration types (modes, style, parsing) used by Hotki.
-#![warn(missing_docs)]
-#![warn(unsafe_op_in_unsafe_fn)]
 
 use std::{
     env,
@@ -21,6 +19,8 @@ pub mod runtime;
 
 #[cfg(test)]
 mod test_merge;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 pub use check::{
     LuauCheckReport, check_luau_config, check_luau_style_file, check_luau_style_source,
@@ -32,8 +32,7 @@ pub use mode::{Action, ExecSpec, RelaySpec, RelayTarget, ShellModifiers, ShellSp
 #[cfg(test)]
 pub(crate) use script::loader::load_dynamic_config;
 pub use style::{
-    Hud, Notify, ResolvedStyle, STYLE_FILE_NAME, Selector, Style, StyleProvenance, StyleResolver,
-    default_style, default_style_source,
+    Hud, Notify, ResolvedStyle, STYLE_FILE_NAME, Selector, Style, StyleProvenance, resolve_style,
 };
 pub use types::{FontWeight, Mode, NotifyPos, NotifyTheme, NotifyWindowStyle, Offset, Pos};
 

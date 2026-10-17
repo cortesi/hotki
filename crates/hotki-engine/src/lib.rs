@@ -1,5 +1,3 @@
-#![warn(missing_docs)]
-#![deny(clippy::disallowed_methods)]
 //! Hotki Engine
 //!
 //! The Hotki Engine crate coordinates side effects for hotkeys:
@@ -44,7 +42,13 @@
 //! - Selector opening resolves items under `config`, drops that guard, installs
 //!   selector state under `runtime`, then publishes UI after guards are
 //!   released.
-#![warn(unsafe_op_in_unsafe_fn)]
+#![allow(
+    clippy::missing_docs_in_private_items,
+    clippy::absolute_paths,
+    clippy::let_underscore_must_use,
+    clippy::needless_pass_by_value,
+    clippy::multiple_inherent_impl
+)]
 
 #[cfg(test)]
 mod test_support;
@@ -70,7 +74,6 @@ mod ticker;
 mod world_sync;
 
 #[cfg(test)]
-#[path = "../tests/integration_tests.rs"]
 mod integration_tests;
 
 // Timing constants for warning thresholds

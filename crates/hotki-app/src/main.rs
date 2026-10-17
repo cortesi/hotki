@@ -1,4 +1,3 @@
-#![deny(clippy::disallowed_methods)]
 //! Binary entrypoint for the Hotki macOS app.
 use std::{
     path::{Path, PathBuf},
@@ -43,7 +42,7 @@ mod tray;
 /// Bounded delivery from background work to the UI thread.
 mod ui_delivery;
 
-use config::{StyleResolver, resolve_config_path};
+use config::{resolve_config_path, resolve_style};
 
 use crate::{
     app::{AppBootstrap, HotkiApp},
@@ -253,7 +252,7 @@ fn native_app_name(dev_mcp: bool) -> &'static str {
 /// Render the root config style once so UI-local startup notices match user
 /// configuration.
 fn initial_style_for_config(config_path: &Path) -> hotki_protocol::Style {
-    match StyleResolver::from_config_path(config_path).and_then(|resolver| resolver.resolve()) {
+    match resolve_style(config_path) {
         Ok(resolved) => resolved.style,
         Err(err) => {
             error!("failed to load initial UI style: {}", err.pretty());

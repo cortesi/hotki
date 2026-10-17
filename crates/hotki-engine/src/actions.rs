@@ -161,7 +161,6 @@ impl Engine {
         let engine = self.clone_for_background();
         let running = Arc::new(AtomicBool::new(false));
         self.action_repeater.start(id.clone(), initial, interval, {
-            let running = running.clone();
             move || {
                 if running.swap(true, Ordering::SeqCst) {
                     tracing::trace!("action_repeat_tick_skip_running" = %id);

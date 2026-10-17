@@ -11,7 +11,12 @@ use objc2_foundation::MainThreadMarker;
 pub use permissions::PermissionsStatus;
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::{devtools, runtime::ControlMsg};
+use crate::{
+    app::{UiCommand, UiEvent},
+    devtools,
+    runtime::ControlMsg,
+    ui_delivery::UiDeliveryTx,
+};
 
 /// One permission snapshot together with the authority that produced it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +94,8 @@ pub struct PermissionsHelp {
     id: ViewportId,
     /// Control channel to the runtime for opening settings.
     tx_ctrl: Option<UnboundedSender<ControlMsg>>,
+    /// Delivery channel to the UI lane for notices.
+    tx_ui: Option<UiDeliveryTx>,
     /// Deterministic permission status used by devtools fixtures.
     status_override: Option<PermissionsStatus>,
     /// Latest permission status observed from macOS or a devtools override.
@@ -111,6 +118,7 @@ impl PermissionsHelp {
             want_focus: false,
             id: ViewportId::from_hash_of("hotki_permissions"),
             tx_ctrl: None,
+            tx_ui: None,
             status_override: None,
             current_status: PermissionsStatus::default(),
             observation_pending: true,
@@ -135,6 +143,11 @@ impl PermissionsHelp {
     /// Set the runtime control sender used to trigger actions.
     pub fn set_control_sender(&mut self, tx: UnboundedSender<ControlMsg>) {
         self.tx_ctrl = Some(tx);
+    }
+
+    /// Set the UI delivery sender used to show in-app notices.
+    pub fn set_ui_sender(&mut self, tx: UiDeliveryTx) {
+        self.tx_ui = Some(tx);
     }
 
     /// Override real macOS permission status for deterministic devtools
@@ -347,15 +360,15 @@ impl PermissionsHelp {
 
     /// Send a notification after a System Settings opener has been invoked.
     fn send_settings_notice(&self, name: &str, notice_text: &str) {
-        let Some(tx) = self.tx_ctrl.as_ref() else {
+        let Some(tx) = self.tx_ui.as_ref() else {
             return;
         };
         if tx
-            .send(ControlMsg::Notice {
+            .send(UiEvent::Command(UiCommand::Notice {
                 kind: NotifyKind::Info,
                 title: name.to_string(),
                 text: notice_text.to_string(),
-            })
+            }))
             .is_err()
         {
             tracing::warn!("failed to send open-settings notice for {}", name);

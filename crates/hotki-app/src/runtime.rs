@@ -4,7 +4,6 @@
 use std::{path::Path, thread};
 
 use egui::Context;
-use hotki_protocol::NotifyKind;
 use tokio::sync::mpsc;
 use tracing::info;
 
@@ -14,7 +13,7 @@ use crate::{
 };
 
 /// Control messages routed to the runtime event loop.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlMsg {
     /// Reload from disk using `config_path`.
     Reload,
@@ -26,17 +25,6 @@ pub enum ControlMsg {
         ident: String,
         /// Whether failed injection should be surfaced to the user.
         report_errors: bool,
-    },
-    /// Open the in-app permissions help view.
-    OpenPermissionsHelp,
-    /// Forward a user-facing notice into the app UI.
-    Notice {
-        /// Notice severity kind.
-        kind: NotifyKind,
-        /// Notice title text.
-        title: String,
-        /// Notice body text.
-        text: String,
     },
     /// Current permission status and whether devtools supplied it.
     PermissionsChanged(PermissionObservation),

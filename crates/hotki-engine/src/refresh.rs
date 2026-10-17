@@ -12,7 +12,7 @@ use crate::{
     runtime::{RuntimeState, mode_ctx},
 };
 
-pub(crate) struct PreparedConfig {
+pub struct PreparedConfig {
     path: PathBuf,
     config: dyn_engine::ConfigRuntime,
     runtime: RuntimeState,
@@ -21,7 +21,7 @@ pub(crate) struct PreparedConfig {
 }
 
 #[derive(Debug)]
-pub(crate) struct RefreshPlan {
+pub struct RefreshPlan {
     pub(crate) warnings: Vec<dyn_engine::Effect>,
     pub(crate) errors: Vec<String>,
     pub(crate) key_pairs: Vec<(String, Chord)>,
@@ -29,7 +29,7 @@ pub(crate) struct RefreshPlan {
     pub(crate) hud: HudState,
 }
 
-pub(crate) fn build_refresh_plan(
+pub fn build_refresh_plan(
     rt: &mut RuntimeState,
     cfg: Option<&mut dyn_engine::ConfigRuntime>,
     focus: &Option<hotki_protocol::FocusSnapshot>,
@@ -145,7 +145,7 @@ impl RenderRecovery {
     }
 }
 
-pub(crate) fn hud_state_for_ui_from_state(rt: &RuntimeState) -> hotki_protocol::HudState {
+pub fn hud_state_for_ui_from_state(rt: &RuntimeState) -> hotki_protocol::HudState {
     hotki_protocol::HudState {
         visible: rt.hud_visible,
         rows: rt.rendered.hud_rows.clone(),

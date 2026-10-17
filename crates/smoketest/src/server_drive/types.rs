@@ -152,7 +152,7 @@ pub(super) fn describe_init_error(err: &DriverError) -> String {
         DriverError::Connect { message, .. }
         | DriverError::Runtime { message }
         | DriverError::ServerFailure { message } => message.clone(),
-        DriverError::ServerRpcFailure { failure } => failure.payload.message.clone(),
+        DriverError::ServerRpcFailure { failure } => failure.message.clone(),
         DriverError::EventStreamTimeout { .. } => err.to_string(),
         other => other.to_string(),
     }
@@ -222,13 +222,14 @@ mod tests {
     #[test]
     fn missing_binding_detection_uses_rpc_code() {
         let err = DriverError::ServerRpcFailure {
-            failure: RpcFailure::new(RpcErrorCode::KeyNotBound, "missing").with_ident("cmd+k"),
+            failure: RpcFailure::new(RpcErrorCode::KeyNotBound, "key is not bound: cmd+k"),
         };
         assert!(is_key_not_bound(&err));
         let DriverError::ServerRpcFailure { failure } = &err else {
             panic!("expected RPC failure");
         };
-        assert_eq!(failure.payload.fields.ident.as_deref(), Some("cmd+k"));
+        assert_eq!(failure.code, RpcErrorCode::KeyNotBound);
+        assert_eq!(failure.message, "key is not bound: cmd+k");
         assert!(!is_key_not_bound(&DriverError::ServerFailure {
             message: "service error KeyNotBound".to_string(),
         }));

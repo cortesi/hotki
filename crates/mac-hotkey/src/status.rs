@@ -76,7 +76,7 @@ pub struct ManagerStatus {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct PlatformSample {
+pub struct PlatformSample {
     pub(crate) secure_input: SecureInputState,
     pub(crate) owner: Option<SecureInputOwner>,
 }
@@ -94,7 +94,7 @@ struct MutableStatus {
 }
 
 /// Shared status recorder and serialized platform sampler.
-pub(crate) struct StatusStore {
+pub struct StatusStore {
     mode: TapMode,
     started: Instant,
     sample_lock: Mutex<()>,

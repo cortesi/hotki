@@ -1,6 +1,3 @@
-#![warn(missing_docs)]
-#![warn(unsafe_op_in_unsafe_fn)]
-
 //! Simple, macOS-only permission checks for Hotki.
 //!
 //! This crate exposes a minimal, stable API to query whether the process has

@@ -1,7 +1,5 @@
 //! Inspect raw egui input events for Hotki input debugging.
 
-use std::fmt::Write;
-
 use eframe::egui::{self, Event, Modifiers, Panel, RichText, ScrollArea};
 
 fn main() {
@@ -9,17 +7,23 @@ fn main() {
 
     let options = eframe::NativeOptions::default();
 
-    let _ = eframe::run_native(
+    if let Err(err) = eframe::run_native(
         "Key Input Dumper",
         options,
         Box::new(|_cc| Ok(Box::new(DumpInput::default()))),
-    );
+    ) {
+        eprintln!("Error running GUI: {err}");
+    }
 }
 
+/// State for the egui input dumping window.
 #[derive(Default)]
 struct DumpInput {
+    /// Captured event log strings.
     events: Vec<String>,
+    /// Buffer for single-line text input field.
     text: String,
+    /// Whether mouse events should be included in the log.
     show_mouse_events: bool,
 }
 
@@ -69,9 +73,7 @@ impl eframe::App for DumpInput {
                         repeat,
                         modifiers,
                     } => {
-                        let mut s = String::new();
-                        let _ = write!(
-                            &mut s,
+                        let mut s = format!(
                             "{}: {}",
                             if *pressed { "KeyDown" } else { "KeyUp" },
                             key.symbol_or_name()
@@ -80,14 +82,14 @@ impl eframe::App for DumpInput {
                         if let Some(pk) = physical_key
                             && *pk != *key
                         {
-                            let _ = write!(&mut s, " | phys={}", pk.symbol_or_name());
+                            s.push_str(&format!(" | phys={}", pk.symbol_or_name()));
                         }
 
                         if *pressed && *repeat {
-                            let _ = write!(&mut s, " | repeat");
+                            s.push_str(" | repeat");
                         }
 
-                        let _ = write!(&mut s, " | mods={}", format_modifiers(*modifiers));
+                        s.push_str(&format!(" | mods={}", format_modifiers(*modifiers)));
 
                         if s.len() < 200 {
                             self.events.push(s);
@@ -156,6 +158,7 @@ impl eframe::App for DumpInput {
     }
 }
 
+/// Format modifiers into a compact human-readable string.
 fn format_modifiers(mods: Modifiers) -> String {
     let mut parts: Vec<&str> = Vec::with_capacity(4);
     if mods.command {
@@ -177,6 +180,7 @@ fn format_modifiers(mods: Modifiers) -> String {
     }
 }
 
+/// Escape control and quote characters for readable display logging.
 fn escape_for_log(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {

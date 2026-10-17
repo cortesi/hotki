@@ -152,7 +152,7 @@ fn classify_tap_event(
 }
 
 // Shared control handle to stop the run loop from other threads.
-pub(crate) struct SysControl {
+pub struct SysControl {
     rl: Mutex<Option<CFRunLoop>>,
 }
 
@@ -332,7 +332,7 @@ pub fn run_event_loop(
     Ok(())
 }
 
-pub(crate) fn sample_platform() -> PlatformSample {
+pub fn sample_platform() -> PlatformSample {
     // SAFETY: Carbon documents this parameterless query for process-wide use.
     // `StatusStore` serializes every invocation because the function is not
     // thread-safe.

@@ -4,7 +4,6 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::ExitCode,
-    time::Duration,
 };
 
 use clap::Parser;
@@ -42,6 +41,7 @@ struct NotificationShot {
     about = "Capture Hotki HUD and notifications as PNGs",
     version
 )]
+/// Command-line arguments for screenshot capture.
 struct Cli {
     /// Output directory for PNG files.
     #[arg(long)]
@@ -59,7 +59,8 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = Cli::parse();
+    match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("hotki-shots: ERROR: {error}");
@@ -70,7 +71,7 @@ fn main() -> ExitCode {
 
 /// Drive the screenshot fixture through semantic server events and PID-owned
 /// windows.
-fn run(cli: Cli) -> Result<()> {
+fn run(cli: &Cli) -> Result<()> {
     let config_path = resolve_config_path(cli.config.as_deref())?;
     fs::create_dir_all(&cli.dir)?;
     let run_budget = RunBudget::new(cli.timeout);
@@ -82,19 +83,13 @@ fn run(cli: Cli) -> Result<()> {
     )?;
     let windows = session.windows();
 
-    show_hud(&mut session, windows, run_budget)?;
+    session.activate_hud("shift+cmd+0")?;
     capture_title(windows, HUD_TITLE, &cli.dir, "hud", run_budget)?;
 
+    session.driver_mut().inject_key("n").map_err(Error::from)?;
     session
         .driver_mut()
-        .inject_key("n", remaining_ms(run_budget, "opening notification menu")?)
-        .map_err(Error::from)?;
-    session
-        .driver_mut()
-        .wait_for_idents(
-            &["s", "i", "w", "e", "c", "p"],
-            remaining_ms(run_budget, "notification bindings")?,
-        )
+        .wait_for_idents(&["s", "i", "w", "e", "c", "p"])
         .map_err(Error::from)?;
 
     for shot in [
@@ -145,29 +140,6 @@ fn resolve_config_path(config: Option<&Path>) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Activate the HUD and require both a visible protocol snapshot and PID-owned
-/// window.
-fn show_hud(session: &mut HotkiSession, windows: OwnedWindows, budget: RunBudget) -> Result<()> {
-    let driver = session.driver_mut();
-    driver
-        .wait_for_idents(&["shift+cmd+0"], remaining_ms(budget, "HUD binding")?)
-        .map_err(Error::from)?;
-    let cursor = driver.event_cursor().map_err(Error::from)?;
-    driver
-        .inject_key("shift+cmd+0", remaining_ms(budget, "HUD activation")?)
-        .map_err(Error::from)?;
-    driver
-        .wait_for_message_since(
-            cursor,
-            remaining_ms(budget, "visible HUD event")?,
-            |message| matches!(message, MsgToUI::HudUpdate { hud, .. } if hud.visible),
-        )
-        .map_err(Error::from)?;
-    windows.wait_for_title(HUD_TITLE, remaining_ms(budget, "HUD window")?)?;
-    session.wait_for_hud_frame()?;
-    Ok(())
-}
-
 /// Capture one notification kind and wait for its explicit clear event and
 /// window removal.
 fn capture_notification(
@@ -180,38 +152,26 @@ fn capture_notification(
     let cursor = session.driver_mut().event_cursor().map_err(Error::from)?;
     session
         .driver_mut()
-        .inject_key(shot.ident, remaining_ms(budget, "notification activation")?)
+        .inject_key(shot.ident)
         .map_err(Error::from)?;
     session
         .driver_mut()
-        .wait_for_message_since(
-            cursor,
-            remaining_ms(budget, "notification event")?,
-            |message| {
+        .wait_for_message_since(cursor, |message| {
             matches!(message, MsgToUI::Notify { kind: observed, .. } if *observed == shot.kind)
-            },
-        )
+        })
         .map_err(Error::from)?;
     session.wait_for_notification_frame(shot.kind)?;
     capture_title(windows, NOTIFICATION_TITLE, output_dir, shot.name, budget)?;
 
     let cursor = session.driver_mut().event_cursor().map_err(Error::from)?;
+    session.driver_mut().inject_key("c").map_err(Error::from)?;
     session
         .driver_mut()
-        .inject_key("c", remaining_ms(budget, "notification clear")?)
+        .wait_for_message_since(cursor, |message| {
+            matches!(message, MsgToUI::ClearNotifications)
+        })
         .map_err(Error::from)?;
-    session
-        .driver_mut()
-        .wait_for_message_since(
-            cursor,
-            remaining_ms(budget, "notification clear event")?,
-            |message| matches!(message, MsgToUI::ClearNotifications),
-        )
-        .map_err(Error::from)?;
-    windows.wait_until_closed(
-        NOTIFICATION_TITLE,
-        remaining_ms(budget, "notification window close")?,
-    )
+    windows.wait_until_closed(NOTIFICATION_TITLE)
 }
 
 /// Open, query, capture, and close the selector through its protocol snapshots.
@@ -221,11 +181,11 @@ fn capture_selector(
     output_dir: &Path,
     budget: RunBudget,
 ) -> Result<()> {
-    wait_for_selector_query(session, "p", "", budget)?;
+    wait_for_selector_query(session, "p", "")?;
     let mut query = String::new();
     for ident in ["c", "a", "l"] {
         query.push_str(ident);
-        wait_for_selector_query(session, ident, &query, budget)?;
+        wait_for_selector_query(session, ident, &query)?;
     }
     session.wait_for_selector_frame(&query)?;
     capture_title(windows, SELECTOR_TITLE, output_dir, "selector", budget)?;
@@ -233,20 +193,13 @@ fn capture_selector(
     let cursor = session.driver_mut().event_cursor().map_err(Error::from)?;
     session
         .driver_mut()
-        .inject_key("esc", remaining_ms(budget, "selector close")?)
+        .inject_key("esc")
         .map_err(Error::from)?;
     session
         .driver_mut()
-        .wait_for_message_since(
-            cursor,
-            remaining_ms(budget, "selector close event")?,
-            |message| matches!(message, MsgToUI::SelectorHide),
-        )
+        .wait_for_message_since(cursor, |message| matches!(message, MsgToUI::SelectorHide))
         .map_err(Error::from)?;
-    windows.wait_until_closed(
-        SELECTOR_TITLE,
-        remaining_ms(budget, "selector window close")?,
-    )
+    windows.wait_until_closed(SELECTOR_TITLE)
 }
 
 /// Inject one selector key and wait until the server publishes the expected
@@ -255,25 +208,20 @@ fn wait_for_selector_query(
     session: &mut HotkiSession,
     ident: &str,
     expected_query: &str,
-    budget: RunBudget,
 ) -> Result<()> {
     let cursor = session.driver_mut().event_cursor().map_err(Error::from)?;
     session
         .driver_mut()
-        .inject_key(ident, remaining_ms(budget, "selector input")?)
+        .inject_key(ident)
         .map_err(Error::from)?;
     session
         .driver_mut()
-        .wait_for_message_since(
-            cursor,
-            remaining_ms(budget, "selector query event")?,
-            |message| {
-                matches!(
-                    message,
-                    MsgToUI::SelectorUpdate(snapshot) if snapshot.query == expected_query
-                )
-            },
-        )
+        .wait_for_message_since(cursor, |message| {
+            matches!(
+                message,
+                MsgToUI::SelectorUpdate(snapshot) if snapshot.query == expected_query
+            )
+        })
         .map_err(Error::from)?;
     Ok(())
 }
@@ -287,27 +235,13 @@ fn capture_title(
     name: &str,
     budget: RunBudget,
 ) -> Result<WindowSnapshot> {
-    let window = windows.wait_for_title(title, remaining_ms(budget, "window capture")?)?;
-    window.capture_png(
-        &output_dir.join(format!("{name}.png")),
-        remaining(budget, "screencapture")?,
-    )?;
-    Ok(window)
-}
-
-/// Return the shared session's remaining whole-millisecond allowance.
-fn remaining_ms(budget: RunBudget, operation: &str) -> Result<u64> {
-    let remaining = remaining(budget, operation)?;
-    let millis = remaining.as_millis().try_into().unwrap_or(u64::MAX);
-    Ok(millis.max(1))
-}
-
-/// Return the shared session's remaining duration.
-fn remaining(budget: RunBudget, operation: &str) -> Result<Duration> {
-    budget.remaining().ok_or_else(|| {
+    let window = windows.wait_for_title(title)?;
+    let remaining = budget.remaining().ok_or_else(|| {
         Error::InvalidState(format!(
-            "screenshot run budget exhausted during {operation} ({} ms total)",
+            "screenshot run budget exhausted during screencapture ({} ms total)",
             budget.total_ms()
         ))
-    })
+    })?;
+    window.capture_png(&output_dir.join(format!("{name}.png")), remaining)?;
+    Ok(window)
 }

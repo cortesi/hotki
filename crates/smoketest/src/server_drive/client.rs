@@ -3,13 +3,12 @@
 use std::{collections::BTreeSet, mem, path::Path, thread};
 
 use hotki_protocol::{MsgToUI, rpc::InjectKind};
-use hotki_server::Client;
+use hotki_server::{Client, Connection};
 use tokio::runtime::{Builder, Runtime};
 use tracing::debug;
 
 use super::{
     DriverEventRecord, DriverResult, HudSnapshot, ServerHandshake,
-    deadline::Deadline,
     event_cache::EventCache,
     rpc::ServerRpc,
     types::{
@@ -17,7 +16,7 @@ use super::{
         ensure_clean_handshake, is_key_not_bound,
     },
 };
-use crate::config;
+use crate::config::{self, RunBudget};
 
 /// Server driver backed directly by the production MRPC client and event
 /// stream.
@@ -31,6 +30,8 @@ pub struct ServerDriver {
     socket_path: String,
     /// Server event cache and HUD index.
     events: EventCache,
+    /// Shared monotonic budget for readiness, interaction, and waits.
+    budget: RunBudget,
 }
 
 /// Driver connection and readiness state.
@@ -39,28 +40,28 @@ enum ConnectionState {
     Disconnected,
     /// Connected to MRPC but handshake has not been validated.
     Connected {
-        /// Active MRPC client.
-        client: Client,
+        /// Active MRPC connection.
+        conn: Connection,
     },
     /// Connected and handshake-validated, waiting for the first server event.
     Handshake {
-        /// Active MRPC client.
-        client: Client,
+        /// Active MRPC connection.
+        conn: Connection,
         /// Validated server handshake.
         handshake: ServerHandshake,
     },
     /// Connected, handshake-validated, and event stream observed.
     EventStreamReady {
-        /// Active MRPC client.
-        client: Client,
+        /// Active MRPC connection.
+        conn: Connection,
         /// Validated server handshake.
         handshake: ServerHandshake,
     },
 }
 
 impl ConnectionState {
-    /// Return true when the state owns an active client connection.
-    fn has_client(&self) -> bool {
+    /// Return true when the state owns an active connection.
+    fn has_connection(&self) -> bool {
         !matches!(self, Self::Disconnected)
     }
 
@@ -69,45 +70,46 @@ impl ConnectionState {
         matches!(self, Self::EventStreamReady { .. })
     }
 
-    /// Borrow the active client.
-    fn client_mut(&mut self) -> DriverResult<&mut Client> {
+    /// Borrow the active connection.
+    fn conn_mut(&mut self) -> DriverResult<&mut Connection> {
         match self {
-            Self::Connected { client }
-            | Self::Handshake { client, .. }
-            | Self::EventStreamReady { client, .. } => Ok(client),
+            Self::Connected { conn }
+            | Self::Handshake { conn, .. }
+            | Self::EventStreamReady { conn, .. } => Ok(conn),
             Self::Disconnected => Err(DriverError::NotInitialized),
         }
     }
 
-    /// Replace the current state with a connected client.
-    fn set_connected(&mut self, client: Client) {
-        *self = Self::Connected { client };
+    /// Replace the current state with a connected connection.
+    fn set_connected(&mut self, conn: Connection) {
+        *self = Self::Connected { conn };
     }
 
     /// Promote a connected state to handshake-validated.
     fn set_handshake(&mut self, handshake: ServerHandshake) -> DriverResult<()> {
-        let client = match mem::replace(self, Self::Disconnected) {
-            Self::Connected { client }
-            | Self::Handshake { client, .. }
-            | Self::EventStreamReady { client, .. } => client,
+        let conn = match mem::replace(self, Self::Disconnected) {
+            Self::Connected { conn }
+            | Self::Handshake { conn, .. }
+            | Self::EventStreamReady { conn, .. } => conn,
             Self::Disconnected => return Err(DriverError::NotInitialized),
         };
-        *self = Self::Handshake { client, handshake };
+        *self = Self::Handshake { conn, handshake };
         Ok(())
     }
 
     /// Promote a handshake-validated state after the first event arrives.
     fn mark_event_stream_ready(&mut self) -> DriverResult<()> {
-        let (client, handshake) = match mem::replace(self, Self::Disconnected) {
-            Self::Handshake { client, handshake }
-            | Self::EventStreamReady { client, handshake } => (client, handshake),
-            Self::Connected { client } => {
-                *self = Self::Connected { client };
+        let (conn, handshake) = match mem::replace(self, Self::Disconnected) {
+            Self::Handshake { conn, handshake } | Self::EventStreamReady { conn, handshake } => {
+                (conn, handshake)
+            }
+            Self::Connected { conn } => {
+                *self = Self::Connected { conn };
                 return Err(DriverError::NotInitialized);
             }
             Self::Disconnected => return Err(DriverError::NotInitialized),
         };
-        *self = Self::EventStreamReady { client, handshake };
+        *self = Self::EventStreamReady { conn, handshake };
         Ok(())
     }
 }
@@ -117,7 +119,7 @@ impl ServerDriver {
     const EVENT_BUFFER_CAPACITY: usize = 128;
 
     /// Construct a driver for the provided server socket path.
-    pub fn new(socket_path: impl Into<String>) -> DriverResult<Self> {
+    pub fn new(socket_path: impl Into<String>, budget: RunBudget) -> DriverResult<Self> {
         let runtime = Builder::new_current_thread()
             .enable_all()
             .build()
@@ -130,6 +132,7 @@ impl ServerDriver {
             runtime,
             socket_path: socket_path.into(),
             events: EventCache::new(Self::EVENT_BUFFER_CAPACITY),
+            budget,
         })
     }
 
@@ -140,17 +143,16 @@ impl ServerDriver {
         self.events.clear();
     }
 
-    /// Ensure the server connection is initialized within `timeout_ms`.
-    pub fn ensure_ready(&mut self, timeout_ms: u64) -> DriverResult<()> {
+    /// Ensure the server connection is initialized within the run budget.
+    pub fn ensure_ready(&mut self) -> DriverResult<()> {
         if self.state.is_event_stream_ready() {
             return Ok(());
         }
 
-        let deadline = Deadline::from_timeout(timeout_ms);
         let mut last_error: Option<String> = None;
 
-        while !deadline.expired() {
-            match self.connect_and_refresh_handshake(deadline) {
+        while !self.budget.is_expired() {
+            match self.connect_and_refresh_handshake() {
                 Ok(()) => return Ok(()),
                 Err(err) => {
                     last_error = Some(describe_init_error(&err));
@@ -162,7 +164,7 @@ impl ServerDriver {
                     self.reset();
                 }
             }
-            let Some(remaining) = deadline.remaining() else {
+            let Some(remaining) = self.budget.remaining() else {
                 break;
             };
             thread::sleep(remaining.min(config::ms(config::RETRY.fast_delay_ms)));
@@ -170,7 +172,7 @@ impl ServerDriver {
 
         Err(DriverError::InitTimeout {
             socket_path: self.socket_path.clone(),
-            timeout_ms: deadline.timeout_ms(),
+            timeout_ms: self.budget.total_ms(),
             last_error: last_error
                 .unwrap_or_else(|| "no connection attempts were made".to_string()),
         })
@@ -195,19 +197,18 @@ impl ServerDriver {
     }
 
     /// Inject a single key press (down + up) via the production RPC API.
-    pub fn inject_key(&mut self, seq: &str, timeout_ms: u64) -> DriverResult<()> {
+    pub fn inject_key(&mut self, seq: &str) -> DriverResult<()> {
         let ident = canonicalize_ident(seq);
-        let deadline = Deadline::from_timeout(timeout_ms);
         let mut targets = BTreeSet::new();
         targets.insert(ident.clone());
 
-        let remaining_ms = deadline
-            .remaining_ms()
-            .ok_or_else(|| DriverError::BindingTimeout {
+        if self.budget.is_expired() {
+            return Err(DriverError::BindingTimeout {
                 ident: ident.clone(),
-                timeout_ms: deadline.timeout_ms(),
-            })?;
-        self.wait_for_hud_keys(&targets, remaining_ms)?;
+                timeout_ms: self.budget.total_ms(),
+            });
+        }
+        self.wait_for_hud_keys(&targets)?;
 
         loop {
             let baseline = self.events.latest_hud_event_id();
@@ -219,13 +220,13 @@ impl ServerDriver {
                     break;
                 }
                 Err(err) if is_key_not_bound(&err) => {
-                    let Some(remaining_ms) = deadline.remaining_ms() else {
+                    if self.budget.is_expired() {
                         return Err(DriverError::BindingTimeout {
                             ident,
-                            timeout_ms: deadline.timeout_ms(),
+                            timeout_ms: self.budget.total_ms(),
                         });
-                    };
-                    self.wait_for_hud_keys(&targets, remaining_ms)?;
+                    }
+                    self.wait_for_hud_keys(&targets)?;
                 }
                 Err(err) => return Err(err),
             }
@@ -239,7 +240,7 @@ impl ServerDriver {
     }
 
     /// Wait until all identifiers are present in the current bindings.
-    pub fn wait_for_idents(&mut self, idents: &[&str], timeout_ms: u64) -> DriverResult<()> {
+    pub fn wait_for_idents(&mut self, idents: &[&str]) -> DriverResult<()> {
         if idents.is_empty() {
             return Ok(());
         }
@@ -248,7 +249,7 @@ impl ServerDriver {
             .iter()
             .map(|ident| canonicalize_ident(ident))
             .collect();
-        self.wait_for_hud_keys(&wanted, timeout_ms)
+        self.wait_for_hud_keys(&wanted)
     }
 
     /// Quick liveness probe against the backend via a lightweight RPC.
@@ -270,7 +271,7 @@ impl ServerDriver {
         loop {
             let event = {
                 let mut rpc = self.rpc()?;
-                rpc.try_recv_event()?
+                rpc.try_recv_event()
             };
             let Some(event) = event else {
                 break;
@@ -290,13 +291,11 @@ impl ServerDriver {
     pub fn wait_for_message_since<F>(
         &mut self,
         cursor: DriverEventId,
-        timeout_ms: u64,
         mut predicate: F,
     ) -> DriverResult<DriverEventRecord>
     where
         F: FnMut(&MsgToUI) -> bool,
     {
-        let deadline = Deadline::from_timeout(timeout_ms);
         loop {
             if let Some(event) = self.events.find_since(cursor, &mut predicate) {
                 return Ok(event);
@@ -308,17 +307,17 @@ impl ServerDriver {
                 }
             }
 
-            if deadline.expired() {
+            if self.budget.is_expired() {
                 return Err(DriverError::EventStreamTimeout {
                     socket_path: self.socket_path.clone(),
-                    timeout_ms,
+                    timeout_ms: self.budget.total_ms(),
                 });
             }
 
-            let Some(remaining) = deadline.remaining() else {
+            let Some(remaining) = self.budget.remaining() else {
                 return Err(DriverError::EventStreamTimeout {
                     socket_path: self.socket_path.clone(),
-                    timeout_ms,
+                    timeout_ms: self.budget.total_ms(),
                 });
             };
             let event = {
@@ -335,30 +334,25 @@ impl ServerDriver {
     }
 
     /// Connect if needed, then refresh and validate the server handshake.
-    fn connect_and_refresh_handshake(&mut self, deadline: Deadline) -> DriverResult<()> {
-        if !self.state.has_client() {
+    fn connect_and_refresh_handshake(&mut self) -> DriverResult<()> {
+        if !self.state.has_connection() {
             self.connect_client()?;
         }
         self.refresh_handshake()?;
-        self.wait_for_event_stream(deadline)
+        self.wait_for_event_stream()
     }
 
     /// Establish a connect-only MRPC client to the UI-owned server socket.
     fn connect_client(&mut self) -> DriverResult<()> {
         let socket_path = self.socket_path.clone();
-        let client = self
+        let conn = self
             .runtime
-            .block_on(async {
-                Client::new_with_socket(socket_path.clone())
-                    .with_connect_only()
-                    .connect()
-                    .await
-            })
+            .block_on(async { Client::new_with_socket(socket_path.clone()).connect().await })
             .map_err(|err| DriverError::Connect {
                 socket_path,
                 message: err.to_string(),
             })?;
-        self.state.set_connected(client);
+        self.state.set_connected(conn);
         Ok(())
     }
 
@@ -406,14 +400,14 @@ impl ServerDriver {
     /// Ensure the driver has been initialized before inspecting cached state.
     fn require_connection(&self) -> DriverResult<()> {
         self.state
-            .has_client()
+            .has_connection()
             .then_some(())
             .ok_or(DriverError::NotInitialized)
     }
 
     /// Borrow the production RPC facade for the active connection.
     fn rpc(&mut self) -> DriverResult<ServerRpc<'_>> {
-        ServerRpc::from_client(&self.runtime, self.state.client_mut()?)
+        Ok(ServerRpc::new(&self.runtime, self.state.conn_mut()?))
     }
 
     /// Record one asynchronous server event into the local caches.
@@ -432,15 +426,15 @@ impl ServerDriver {
         self.events.hud_contains_all(want)
     }
 
-    /// Wait for the next asynchronous server event before `deadline`.
-    fn wait_for_server_event(&mut self, deadline: Deadline) -> DriverResult<bool> {
+    /// Wait for the next asynchronous server event before budget expiration.
+    fn wait_for_server_event(&mut self) -> DriverResult<bool> {
         if !self.drain_events()?.is_empty() {
             return Ok(true);
         }
-        if deadline.expired() {
+        if self.budget.is_expired() {
             return Ok(false);
         }
-        let Some(remaining) = deadline.remaining() else {
+        let Some(remaining) = self.budget.remaining() else {
             return Ok(false);
         };
 
@@ -458,12 +452,12 @@ impl ServerDriver {
 
     /// Wait until the driver's notification stream has delivered at least one
     /// event.
-    fn wait_for_event_stream(&mut self, deadline: Deadline) -> DriverResult<()> {
+    fn wait_for_event_stream(&mut self) -> DriverResult<()> {
         while !self.state.is_event_stream_ready() {
-            if !self.wait_for_server_event(deadline)? {
+            if !self.wait_for_server_event()? {
                 return Err(DriverError::EventStreamTimeout {
                     socket_path: self.socket_path.clone(),
-                    timeout_ms: deadline.timeout_ms(),
+                    timeout_ms: self.budget.total_ms(),
                 });
             }
         }
@@ -472,12 +466,11 @@ impl ServerDriver {
 
     /// Wait until the HUD cache or RPC binding snapshot contains all requested
     /// identifiers.
-    fn wait_for_hud_keys(&mut self, want: &BTreeSet<String>, timeout_ms: u64) -> DriverResult<()> {
+    fn wait_for_hud_keys(&mut self, want: &BTreeSet<String>) -> DriverResult<()> {
         if want.is_empty() {
             return Ok(());
         }
 
-        let deadline = Deadline::from_timeout(timeout_ms);
         let mut rpc_snapshot = None;
 
         loop {
@@ -489,7 +482,7 @@ impl ServerDriver {
             match self.call_bindings() {
                 Ok(bindings) => {
                     if bindings_contain_all(&bindings, want) {
-                        let elapsed_ms = deadline.elapsed_ms();
+                        let elapsed_ms = self.budget.elapsed_ms();
                         let hud_view = self
                             .events
                             .latest_hud_idents()
@@ -512,10 +505,10 @@ impl ServerDriver {
                 }
             }
 
-            if deadline.expired() {
+            if self.budget.is_expired() {
                 break;
             }
-            let _ = self.wait_for_server_event(deadline)?;
+            let _ = self.wait_for_server_event()?;
         }
 
         if self.hud_contains_all(want) {
@@ -528,7 +521,7 @@ impl ServerDriver {
             .map(|bindings| canonicalize_bindings(bindings));
 
         let missing: Vec<String> = want.difference(&current).cloned().collect();
-        let elapsed_ms = deadline.elapsed_ms();
+        let elapsed_ms = self.budget.elapsed_ms();
         let hud_view = current.iter().cloned().collect::<Vec<_>>();
         debug!(
             elapsed_ms,
@@ -540,7 +533,7 @@ impl ServerDriver {
 
         Err(DriverError::BindingTimeout {
             ident: missing.join(", "),
-            timeout_ms,
+            timeout_ms: self.budget.total_ms(),
         })
     }
 }
@@ -601,19 +594,21 @@ mod tests {
     #[test]
     fn connection_state_tracks_readiness_transitions() -> DriverResult<()> {
         let mut state = ConnectionState::Disconnected;
-        assert!(!state.has_client());
+        assert!(!state.has_connection());
         assert!(!state.is_event_stream_ready());
 
-        state.set_connected(Client::new().with_connect_only());
-        assert!(state.has_client());
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        let conn = runtime.block_on(Connection::test_connection());
+        state.set_connected(conn);
+        assert!(state.has_connection());
         assert!(!state.is_event_stream_ready());
 
         state.set_handshake(handshake())?;
-        assert!(state.has_client());
+        assert!(state.has_connection());
         assert!(!state.is_event_stream_ready());
 
         state.mark_event_stream_ready()?;
-        assert!(state.has_client());
+        assert!(state.has_connection());
         assert!(state.is_event_stream_ready());
         Ok(())
     }

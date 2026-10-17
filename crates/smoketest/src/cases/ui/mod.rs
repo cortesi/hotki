@@ -1,20 +1,15 @@
 //! UI-driven smoketest cases executed via the registry runner.
 
-/// Activation polling and HUD-ready detection helpers.
-mod activation;
-
-use std::{cmp::Ordering, fs, thread, time::Instant};
+use std::{cmp::Ordering, fs};
 
 use hotki_app_session::{
     session::{HotkiSession, HotkiSessionConfig},
-    windows::{self as window_inspection, OwnedWindows, WindowSnapshot},
+    windows::{self as window_inspection, WindowSnapshot, describe_window, describe_windows},
 };
 use hotki_protocol::{MsgToUI, Toggle};
 use tracing::{debug, info};
 
-use self::activation::{ActivationOutcome, BindingWatcher};
 use crate::{
-    config,
     error::{Error, Result},
     suite::{CaseCtx, LOG_TARGET, sanitize_slug},
 };
@@ -132,35 +127,6 @@ end
     )
 }
 
-/// Poll CoreGraphics until a notification window is visible.
-fn wait_for_notification_windows(pid: i32, timeout_ms: u64) -> Result<Vec<WindowSnapshot>> {
-    let start = Instant::now();
-    let timeout = config::ms(timeout_ms);
-    loop {
-        let windows = OwnedWindows::new(pid as u32).notifications()?;
-        if !windows.is_empty() {
-            return Ok(windows);
-        }
-        if start.elapsed() >= timeout {
-            let all_windows = OwnedWindows::new(pid as u32).list()?;
-            return Err(Error::InvalidState(format!(
-                "no notification window candidates; hotki windows: {}",
-                describe_windows(&all_windows)
-            )));
-        }
-        let Some(remaining) = timeout.checked_sub(start.elapsed()) else {
-            continue;
-        };
-        thread::sleep(remaining.min(config::ms(config::INPUT_DELAYS.retry_delay_ms)));
-    }
-}
-
-/// Wait until the active Hotki session owns a visible native notification
-/// window.
-pub fn wait_for_notification_window(pid: i32, timeout_ms: u64) -> Result<()> {
-    wait_for_notification_windows(pid, timeout_ms).map(|_| ())
-}
-
 /// Verify a notification candidate is aligned to the active display's top-right
 /// edge.
 fn verify_notification_window(window: &WindowSnapshot) -> Result<()> {
@@ -220,35 +186,6 @@ fn verify_notification_window(window: &WindowSnapshot) -> Result<()> {
     Ok(())
 }
 
-/// Render a compact diagnostic for a list of windows.
-fn describe_windows(windows: &[WindowSnapshot]) -> String {
-    if windows.is_empty() {
-        return "<none>".to_string();
-    }
-    windows
-        .iter()
-        .map(describe_window)
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-/// Render a compact diagnostic for one window.
-fn describe_window(window: &WindowSnapshot) -> String {
-    format!(
-        "title={} pid={} id={} display_id={:?} on_screen={} layer={} bounds=({}, {}, {}, {})",
-        window.title,
-        window.pid,
-        window.id,
-        window.display_id,
-        window.is_on_screen,
-        window.layer,
-        window.x,
-        window.y,
-        window.width,
-        window.height
-    )
-}
-
 /// Verify full HUD appears and responds to keys.
 pub fn hud(ctx: &mut CaseCtx<'_>) -> Result<()> {
     run_ui_case(
@@ -305,25 +242,23 @@ pub fn notifications(ctx: &mut CaseCtx<'_>) -> Result<()> {
         Ok(())
     })?;
 
-    ctx.action(|ctx| {
+    ctx.action(|_ctx| {
         let session_ref = session.as_mut().ok_or_else(|| {
             Error::InvalidState("notification case state missing during action".into())
         })?;
         {
             let driver = session_ref.driver_mut();
-            driver.ensure_ready(ctx.remaining_ms()?)?;
-            driver.wait_for_idents(&[NOTIFICATION_IDENT], ctx.remaining_ms()?)?;
+            driver.ensure_ready()?;
+            driver.wait_for_idents(&[NOTIFICATION_IDENT])?;
             let cursor = driver.event_cursor()?;
-            driver.inject_key(NOTIFICATION_IDENT, ctx.remaining_ms()?)?;
+            driver.inject_key(NOTIFICATION_IDENT)?;
             driver.wait_for_message_since(
                 cursor,
-                ctx.remaining_ms()?,
                 |msg| matches!(msg, MsgToUI::Notify { title, .. } if title == "Shell command"),
             )?;
         }
 
-        let mut windows =
-            wait_for_notification_windows(session_ref.pid() as i32, ctx.remaining_ms()?)?;
+        let mut windows = session_ref.windows().wait_for_notifications()?;
         windows.sort_by(|a, b| b.max_y().partial_cmp(&a.max_y()).unwrap_or(Ordering::Equal));
         let topmost = windows.first().ok_or_else(|| {
             Error::InvalidState("no notification window candidates were visible".into())
@@ -384,12 +319,8 @@ struct UiCaseState {
     /// Registry slug mirrored when logging diagnostics or creating scratch
     /// configs.
     slug: &'static str,
-    /// Observed time in milliseconds until the HUD became visible.
-    time_to_hud_ms: Option<u64>,
     /// Snapshot of HUD-related windows after activation.
     hud_windows: Option<Vec<WindowSnapshot>>,
-    /// Detailed activation diagnostics for the HUD.
-    hud_activation: Option<ActivationOutcome>,
 }
 
 /// Core implementation that runs a HUD-focused UI smoketest.
@@ -425,99 +356,63 @@ where
         state = Some(UiCaseState {
             session,
             slug: spec.slug,
-            time_to_hud_ms: None,
             hud_windows: None,
-            hud_activation: None,
         });
 
         Ok(())
     })?;
 
-    ctx.action(|ctx| {
+    ctx.action(|_ctx| {
         let state_ref = state
             .as_mut()
             .ok_or_else(|| Error::InvalidState("ui case state missing during action".into()))?;
 
-        {
-            let driver = state_ref.session.driver_mut();
-            driver.ensure_ready(ctx.remaining_ms()?)?;
-        }
-        let watcher = BindingWatcher::new(state_ref.session.pid() as i32);
-        let activation = {
-            let driver = state_ref.session.driver_mut();
-            watcher.activate_until_ready(
-                driver,
-                ACTIVATION_IDENT,
-                &[UI_DEMO_ACTIVATE],
-                ctx.remaining_ms()?,
-            )?
-        };
-        if !activation.focus_event_seen() {
-            info!(
-                target: LOG_TARGET,
-                pid = state_ref.session.pid(),
-                "no focus-change server events observed during activation"
-            );
-        }
+        state_ref.session.activate_hud(ACTIVATION_IDENT)?;
 
-        {
-            let driver = state_ref.session.driver_mut();
-            driver.inject_key(UI_DEMO_ACTIVATE, ctx.remaining_ms()?)?;
-            driver.wait_for_idents(&["n", "d", "s"], ctx.remaining_ms()?)?;
-        }
+        let driver = state_ref.session.driver_mut();
+        driver.inject_key(UI_DEMO_ACTIVATE)?;
+        driver.wait_for_idents(&["n", "d", "s"])?;
 
-        {
-            let driver = state_ref.session.driver_mut();
-            let cursor = driver.event_cursor()?;
-            driver.inject_key(UI_DEMO_NOTIFY, ctx.remaining_ms()?)?;
-            driver.wait_for_message_since(
-                cursor,
-                ctx.remaining_ms()?,
-                |msg| matches!(msg, MsgToUI::Notify { title, .. } if title == "Shell command"),
-            )?;
-            let cursor = driver.event_cursor()?;
-            driver.inject_key(UI_DEMO_MAIN, ctx.remaining_ms()?)?;
-            driver.wait_for_message_since(cursor, ctx.remaining_ms()?, |msg| {
-                matches!(msg, MsgToUI::ShowMainWindow(Toggle::On))
-            })?;
-            let cursor = driver.event_cursor()?;
-            driver.inject_key(UI_DEMO_SELECTOR, ctx.remaining_ms()?)?;
-            driver.wait_for_message_since(cursor, ctx.remaining_ms()?, |msg| {
-                matches!(msg, MsgToUI::SelectorUpdate(snapshot) if snapshot.title == "Pick Demo")
-            })?;
-            let cursor = driver.event_cursor()?;
-            driver.inject_key(UI_DEMO_SELECTOR_QUERY, ctx.remaining_ms()?)?;
-            driver.wait_for_message_since(
-                cursor,
-                ctx.remaining_ms()?,
-                |msg| matches!(msg, MsgToUI::SelectorUpdate(snapshot) if snapshot.query == "a"),
-            )?;
-            let cursor = driver.event_cursor()?;
-            driver.inject_key(UI_DEMO_SELECTOR_SELECT, ctx.remaining_ms()?)?;
-            driver.wait_for_message_since(cursor, ctx.remaining_ms()?, |msg| {
-                matches!(msg, MsgToUI::SelectorHide)
-            })?;
-            driver.wait_for_message_since(cursor, ctx.remaining_ms()?, |msg| {
-                matches!(
-                    msg,
-                    MsgToUI::Notify { title, text, .. }
-                        if title == "Selector" && text == "Alpha:a"
-                )
-            })?;
-        }
+        let cursor = driver.event_cursor()?;
+        driver.inject_key(UI_DEMO_NOTIFY)?;
+        driver.wait_for_message_since(
+            cursor,
+            |msg| matches!(msg, MsgToUI::Notify { title, .. } if title == "Shell command"),
+        )?;
+        let cursor = driver.event_cursor()?;
+        driver.inject_key(UI_DEMO_MAIN)?;
+        driver.wait_for_message_since(cursor, |msg| {
+            matches!(msg, MsgToUI::ShowMainWindow(Toggle::On))
+        })?;
+        let cursor = driver.event_cursor()?;
+        driver.inject_key(UI_DEMO_SELECTOR)?;
+        driver.wait_for_message_since(
+            cursor,
+            |msg| matches!(msg, MsgToUI::SelectorUpdate(snapshot) if snapshot.title == "Pick Demo"),
+        )?;
+        let cursor = driver.event_cursor()?;
+        driver.inject_key(UI_DEMO_SELECTOR_QUERY)?;
+        driver.wait_for_message_since(
+            cursor,
+            |msg| matches!(msg, MsgToUI::SelectorUpdate(snapshot) if snapshot.query == "a"),
+        )?;
+        let cursor = driver.event_cursor()?;
+        driver.inject_key(UI_DEMO_SELECTOR_SELECT)?;
+        driver.wait_for_message_since(cursor, |msg| matches!(msg, MsgToUI::SelectorHide))?;
+        driver.wait_for_message_since(cursor, |msg| {
+            matches!(
+                msg,
+                MsgToUI::Notify { title, text, .. }
+                    if title == "Selector" && text == "Alpha:a"
+            )
+        })?;
 
         let hud_windows = state_ref.session.windows().list()?;
-
-        state_ref.time_to_hud_ms = activation.hud_visible_ms();
-        state_ref.hud_activation = Some(activation);
         state_ref.hud_windows = Some(hud_windows);
 
         after_activation(state_ref)?;
 
-        state_ref
-            .session
-            .driver_mut()
-            .inject_key(UI_DEMO_EXIT, ctx.remaining_ms()?)?;
+        state_ref.session.driver_mut().inject_key(UI_DEMO_EXIT)?;
         Ok(())
     })?;
 
@@ -531,19 +426,11 @@ where
             .as_ref()
             .map(|wins| describe_windows(wins))
             .unwrap_or_else(|| "<none>".to_string());
-        let hud_activation_summary = state_inner
-            .hud_activation
-            .as_ref()
-            .map_or_else(|| "<none>".to_string(), ActivationOutcome::summary_string);
         ctx.log_event(
             "ui_demo_outcome",
             &format!(
-                "slug={} hud_seen={} time_to_hud_ms={:?} hud_windows={} hud_activation={}",
-                state_inner.slug,
-                state_inner.time_to_hud_ms.is_some(),
-                state_inner.time_to_hud_ms,
-                hud_windows_desc,
-                hud_activation_summary
+                "slug={} hud_seen=true hud_windows={}",
+                state_inner.slug, hud_windows_desc,
             ),
         );
 

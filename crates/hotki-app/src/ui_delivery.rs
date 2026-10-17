@@ -10,7 +10,7 @@ use std::{
 };
 
 use hotki_protocol::{DeliveryClass, SnapshotKey};
-use parking_lot::{Condvar, Mutex, MutexGuard};
+use parking_lot::Mutex;
 
 use crate::app::{UiCommand, UiEvent};
 
@@ -20,8 +20,8 @@ const UI_ORDERED_CAPACITY: usize = 256;
 /// Cumulative pressure counters for the app UI delivery lane.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct UiDeliveryStats {
-    /// Log messages dropped while the ordered lane was full.
-    pub(crate) dropped_logs: u64,
+    /// Events dropped while the ordered lane was full.
+    pub(crate) dropped_events: u64,
     /// Snapshot messages replaced before the UI observed them.
     pub(crate) coalesced_snapshots: u64,
 }
@@ -33,8 +33,8 @@ pub enum UiDeliveryOutcome {
     Queued,
     /// The event replaced an older pending snapshot.
     Coalesced,
-    /// A log event was dropped because the ordered lane was full.
-    DroppedLogFull,
+    /// An event was dropped because the ordered lane was full.
+    DroppedFull,
 }
 
 /// The UI receiver has closed.
@@ -73,10 +73,6 @@ struct PendingSnapshots {
     hud: Option<SequencedUiEvent>,
     /// Latest selector state.
     selector: Option<SequencedUiEvent>,
-    /// Latest server heartbeat.
-    heartbeat: Option<SequencedUiEvent>,
-    /// Latest world snapshot.
-    world: Option<SequencedUiEvent>,
     /// Latest complete runtime-health state.
     runtime_health: Option<SequencedUiEvent>,
     /// Latest server-binding health state.
@@ -94,8 +90,7 @@ impl PendingSnapshots {
                 DeliveryClass::Snapshot(key) => match key {
                     SnapshotKey::Hud => &mut self.hud,
                     SnapshotKey::Selector => &mut self.selector,
-                    SnapshotKey::Heartbeat => &mut self.heartbeat,
-                    SnapshotKey::World => &mut self.world,
+                    _ => return SnapshotReplacement::Ordered(entry),
                 },
                 DeliveryClass::Ordered | DeliveryClass::DroppableLog => {
                     return SnapshotReplacement::Ordered(entry);
@@ -121,29 +116,11 @@ impl PendingSnapshots {
             self.runtime_health.as_ref(),
             self.binding_health.as_ref(),
             self.permission_health.as_ref(),
-            self.heartbeat.as_ref(),
-            self.world.as_ref(),
         ]
         .into_iter()
         .flatten()
         .map(|entry| entry.sequence)
         .min()
-    }
-
-    /// Return the number of retained snapshot classes.
-    fn len(&self) -> usize {
-        [
-            self.hud.as_ref(),
-            self.selector.as_ref(),
-            self.runtime_health.as_ref(),
-            self.binding_health.as_ref(),
-            self.permission_health.as_ref(),
-            self.heartbeat.as_ref(),
-            self.world.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        .count()
     }
 
     /// Remove the snapshot at `sequence`.
@@ -154,8 +131,6 @@ impl PendingSnapshots {
             &mut self.runtime_health,
             &mut self.binding_health,
             &mut self.permission_health,
-            &mut self.heartbeat,
-            &mut self.world,
         ] {
             if slot
                 .as_ref()
@@ -171,7 +146,7 @@ impl PendingSnapshots {
 /// Mutable mailbox state protected by one short-lived lock.
 #[derive(Default)]
 struct UiDeliveryState {
-    /// Bounded ordered controls, notifications, and logs.
+    /// Bounded ordered controls and notifications.
     ordered: VecDeque<SequencedUiEvent>,
     /// Coalesced state snapshots.
     snapshots: PendingSnapshots,
@@ -185,8 +160,6 @@ struct UiDeliveryState {
 struct UiDeliveryShared {
     /// Protected mailbox state.
     state: Mutex<UiDeliveryState>,
-    /// Wakes blocked ordered producers after the UI drains one event.
-    space_ready: Condvar,
     /// False after the sole receiver is dropped.
     receiver_open: AtomicBool,
 }
@@ -222,17 +195,11 @@ impl UiDeliveryTx {
             SnapshotReplacement::Ordered(entry) => entry,
         };
 
-        let pending_count = state.snapshots.len();
-        if matches!(&entry.event, UiEvent::Message(message)
-            if message.delivery_class() == DeliveryClass::DroppableLog)
-            && state.ordered.len() + pending_count >= UI_ORDERED_CAPACITY
-        {
-            state.stats.dropped_logs += 1;
-            return Ok(UiDeliveryOutcome::DroppedLogFull);
-        }
-
         while let Some(sequence) = state.snapshots.next_sequence() {
-            self.wait_for_ordered_space(&mut state)?;
+            if state.ordered.len() >= UI_ORDERED_CAPACITY {
+                state.stats.dropped_events += 1;
+                return Ok(UiDeliveryOutcome::DroppedFull);
+            }
             let snapshot = state
                 .snapshots
                 .take(sequence)
@@ -243,23 +210,13 @@ impl UiDeliveryTx {
             });
         }
 
-        self.wait_for_ordered_space(&mut state)?;
+        if state.ordered.len() >= UI_ORDERED_CAPACITY {
+            state.stats.dropped_events += 1;
+            return Ok(UiDeliveryOutcome::DroppedFull);
+        }
+
         state.ordered.push_back(entry);
         Ok(UiDeliveryOutcome::Queued)
-    }
-
-    /// Wait until one causally ordered event can be retained.
-    fn wait_for_ordered_space(
-        &self,
-        state: &mut MutexGuard<'_, UiDeliveryState>,
-    ) -> Result<(), UiDeliveryClosed> {
-        while state.ordered.len() >= UI_ORDERED_CAPACITY {
-            if !self.shared.receiver_open.load(Ordering::Acquire) {
-                return Err(UiDeliveryClosed);
-            }
-            self.shared.space_ready.wait(state);
-        }
-        Ok(())
     }
 }
 
@@ -281,7 +238,6 @@ impl UiDeliveryRx {
             return state.snapshots.take(sequence);
         }
         let event = state.ordered.pop_front()?.event;
-        self.shared.space_ready.notify_one();
         Some(event)
     }
 
@@ -294,7 +250,6 @@ impl UiDeliveryRx {
 impl Drop for UiDeliveryRx {
     fn drop(&mut self) {
         self.shared.receiver_open.store(false, Ordering::Release);
-        self.shared.space_ready.notify_all();
     }
 }
 
@@ -302,7 +257,6 @@ impl Drop for UiDeliveryRx {
 pub fn ui_delivery_channel() -> (UiDeliveryTx, UiDeliveryRx) {
     let shared = Arc::new(UiDeliveryShared {
         state: Mutex::new(UiDeliveryState::default()),
-        space_ready: Condvar::new(),
         receiver_open: AtomicBool::new(true),
     });
     (
@@ -431,20 +385,20 @@ mod tests {
     }
 
     #[test]
-    fn full_log_lane_and_closed_receiver_are_distinct() {
+    fn full_lane_and_closed_receiver_are_distinct() {
         let (tx, rx) = ui_delivery_channel();
         for index in 0..UI_ORDERED_CAPACITY {
             assert_eq!(
-                tx.send(log_event(index)).expect("queue log"),
+                tx.send(log_event(index)).expect("queue event"),
                 UiDeliveryOutcome::Queued
             );
         }
         assert_eq!(
             tx.send(log_event(UI_ORDERED_CAPACITY))
-                .expect("drop log under pressure"),
-            UiDeliveryOutcome::DroppedLogFull
+                .expect("drop event under pressure"),
+            UiDeliveryOutcome::DroppedFull
         );
-        assert_eq!(rx.stats().dropped_logs, 1);
+        assert_eq!(rx.stats().dropped_events, 1);
 
         drop(rx);
         assert_eq!(tx.send(log_event(0)), Err(UiDeliveryClosed));

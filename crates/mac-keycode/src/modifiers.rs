@@ -23,16 +23,16 @@ pub enum Modifier {
 impl From<Modifier> for Key {
     fn from(m: Modifier) -> Self {
         match m {
-            Modifier::Command => Key::Command,
-            Modifier::Shift => Key::Shift,
-            Modifier::Option => Key::Option,
-            Modifier::Control => Key::Control,
-            Modifier::CapsLock => Key::CapsLock,
-            Modifier::Function => Key::Function,
-            Modifier::RightCommand => Key::RightCommand,
-            Modifier::RightShift => Key::RightShift,
-            Modifier::RightOption => Key::RightOption,
-            Modifier::RightControl => Key::RightControl,
+            Modifier::Command => Self::Command,
+            Modifier::Shift => Self::Shift,
+            Modifier::Option => Self::Option,
+            Modifier::Control => Self::Control,
+            Modifier::CapsLock => Self::CapsLock,
+            Modifier::Function => Self::Function,
+            Modifier::RightCommand => Self::RightCommand,
+            Modifier::RightShift => Self::RightShift,
+            Modifier::RightOption => Self::RightOption,
+            Modifier::RightControl => Self::RightControl,
         }
     }
 }
@@ -41,16 +41,16 @@ impl TryFrom<Key> for Modifier {
     type Error = ();
     fn try_from(k: Key) -> Result<Self, Self::Error> {
         match k {
-            Key::Command => Ok(Modifier::Command),
-            Key::Shift => Ok(Modifier::Shift),
-            Key::Option => Ok(Modifier::Option),
-            Key::Control => Ok(Modifier::Control),
-            Key::CapsLock => Ok(Modifier::CapsLock),
-            Key::Function => Ok(Modifier::Function),
-            Key::RightCommand => Ok(Modifier::RightCommand),
-            Key::RightShift => Ok(Modifier::RightShift),
-            Key::RightOption => Ok(Modifier::RightOption),
-            Key::RightControl => Ok(Modifier::RightControl),
+            Key::Command => Ok(Self::Command),
+            Key::Shift => Ok(Self::Shift),
+            Key::Option => Ok(Self::Option),
+            Key::Control => Ok(Self::Control),
+            Key::CapsLock => Ok(Self::CapsLock),
+            Key::Function => Ok(Self::Function),
+            Key::RightCommand => Ok(Self::RightCommand),
+            Key::RightShift => Ok(Self::RightShift),
+            Key::RightOption => Ok(Self::RightOption),
+            Key::RightControl => Ok(Self::RightControl),
             _ => Err(()),
         }
     }
@@ -75,9 +75,9 @@ impl Modifier {
     ///   "shift", "capslock").
     pub fn to_spec(self) -> String {
         match self {
-            Modifier::Command => "cmd".to_string(),
-            Modifier::Control => "ctrl".to_string(),
-            Modifier::Option => "opt".to_string(),
+            Self::Command => "cmd".to_string(),
+            Self::Control => "ctrl".to_string(),
+            Self::Option => "opt".to_string(),
             _ => Key::from(self).name().to_ascii_lowercase(),
         }
     }
@@ -90,11 +90,11 @@ impl Modifier {
     #[must_use]
     pub fn cg_flag_bits(self) -> u64 {
         match self {
-            Modifier::Shift | Modifier::RightShift => 1 << 17,
-            Modifier::Control | Modifier::RightControl => 1 << 18,
-            Modifier::Option | Modifier::RightOption => 1 << 19,
-            Modifier::Command | Modifier::RightCommand => 1 << 20,
-            Modifier::CapsLock | Modifier::Function => 0,
+            Self::Shift | Self::RightShift => 1 << 17,
+            Self::Control | Self::RightControl => 1 << 18,
+            Self::Option | Self::RightOption => 1 << 19,
+            Self::Command | Self::RightCommand => 1 << 20,
+            Self::CapsLock | Self::Function => 0,
         }
     }
 

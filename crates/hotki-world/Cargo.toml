@@ -6,11 +6,14 @@ description = "World service: window state snapshot + events for Hotki"
 license = "MIT"
 autotests = false
 
+[lints]
+workspace = true
+
 [features]
 test-utils = []
 
 [dependencies]
-tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "test-util"] }
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
 permissions = { path = "../permissions" }
 parking_lot = { workspace = true }
 async-trait.workspace = true
@@ -21,6 +24,9 @@ serde = { workspace = true, features = ["derive"] }
 objc2-app-kit = { workspace = true, features = ["NSRunningApplication", "NSWorkspace"] }
 objc2-foundation = { workspace = true, features = ["NSArray", "NSString"] }
 tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lib]
 doctest = false

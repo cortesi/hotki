@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::Result;
 
 /// Capture-all guard returned by the hotkey API.
-pub(crate) enum CaptureGuard {
+pub enum CaptureGuard {
     /// Real OS-backed capture guard.
     Real {
         /// Guard retained solely for its drop behavior.
@@ -17,13 +17,13 @@ pub(crate) enum CaptureGuard {
 }
 
 /// Minimal hotkey API used by the engine's binding manager.
-pub(crate) trait HotkeyApi: Send + Sync {
+pub trait HotkeyApi: Send + Sync {
     fn intercept(&self, chord: mac_keycode::Chord) -> u32;
     fn unregister(&self, id: u32) -> Result<()>;
     fn capture_all(&self) -> CaptureGuard;
 }
 
-pub(crate) struct RealHotkeyApi {
+pub struct RealHotkeyApi {
     inner: Arc<mac_hotkey::Manager>,
 }
 
@@ -49,7 +49,7 @@ impl HotkeyApi for RealHotkeyApi {
 
 /// Mock API for tests that avoids OS interaction.
 #[cfg(test)]
-pub(crate) struct MockHotkeyApi {
+pub struct MockHotkeyApi {
     next_id: AtomicU32,
 }
 

@@ -7,8 +7,6 @@ use std::{
     result::Result as StdResult,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-
-use serde::Serialize;
 use tracing::{debug, info};
 
 use crate::{
@@ -66,7 +64,7 @@ impl CaseEntry {
 }
 
 /// Optional per-stage timings captured during case execution.
-#[derive(Clone, Copy, Debug, Default, Serialize)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct StageDurationsOptional {
     /// Setup duration, when recorded.
     pub setup_ms: Option<u64>,
@@ -132,17 +130,6 @@ impl<'a> CaseCtx<'a> {
     /// Return the shared absolute run budget.
     pub fn run_budget(&self) -> RunBudget {
         self.run_budget
-    }
-
-    /// Return the remaining case allowance or fail once it is exhausted.
-    pub fn remaining_ms(&self) -> Result<u64> {
-        self.run_budget.remaining_ms().ok_or_else(|| {
-            Error::InvalidState(format!(
-                "smoketest case {} exhausted its {} ms run budget",
-                self.name,
-                self.run_budget.total_ms()
-            ))
-        })
     }
 
     /// Execute the provided stage closure and capture its elapsed duration.

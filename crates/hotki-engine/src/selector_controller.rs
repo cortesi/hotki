@@ -42,7 +42,7 @@ enum SelectorInput {
 }
 
 /// Controller for opening, updating, and closing selector UI state.
-pub(crate) struct SelectorController<'a> {
+pub struct SelectorController<'a> {
     /// Engine that owns selector runtime state and notification channels.
     engine: &'a Engine,
 }

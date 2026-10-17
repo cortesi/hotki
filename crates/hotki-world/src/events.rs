@@ -6,7 +6,7 @@ use tokio::{
 use crate::WorldEvent;
 
 /// Default broadcast buffer capacity for world events.
-pub(crate) const DEFAULT_EVENT_CAPACITY: usize = 256;
+pub const DEFAULT_EVENT_CAPACITY: usize = 256;
 
 /// Cursor tracking progress through a subscription stream.
 pub struct EventCursor {
@@ -33,7 +33,7 @@ impl EventCursor {
 }
 
 /// Lightweight event fan-out using a Tokio broadcast channel.
-pub(crate) struct EventHub {
+pub struct EventHub {
     sender: broadcast::Sender<WorldEvent>,
 }
 

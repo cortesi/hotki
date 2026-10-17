@@ -2,7 +2,7 @@
 
 use ruau::vm::{Function, RuntimeError, Scope, ScopedValue, StashedValue, Table};
 
-use super::{HandlerRef, LoadedConfig, ModeCtx, callback::CallbackRef, diagnostics};
+use super::{HandlerRef, LoadedConfig, ModeCtx, callback::CallbackRef};
 
 /// Opaque selector item payload stashed in the config VM.
 #[derive(Debug, Clone, Default)]
@@ -214,56 +214,22 @@ impl SelectorConfig {
         cfg: &mut LoadedConfig,
         ctx: &ModeCtx,
     ) -> Result<Vec<SelectorItem>, crate::Error> {
-        self.resolve_items_inner(cfg, ctx)
-    }
-
-    /// Resolve items without managing the retained VM heap boundary.
-    fn resolve_items_inner(
-        &self,
-        cfg: &mut LoadedConfig,
-        ctx: &ModeCtx,
-    ) -> Result<Vec<SelectorItem>, crate::Error> {
         match &self.items {
             SelectorItems::Static(items) => Ok(items.clone()),
             SelectorItems::Provider(provider) => {
-                let mut items = None;
-                let mut script_error = None;
-                let path = cfg.path.clone();
-                let sources = cfg.sources.clone();
-                let options = LoadedConfig::entry_options();
-                let mut context = cfg.callback_context();
-                let step = cfg
-                    .runtime
-                    .step_with_context(&mut context, &options, |scope| {
-                        let provider = provider.0.resolve(scope)?;
-                        let ctx_value =
-                            super::host_userdata::mode_context_userdata(scope, ctx.clone())?;
-                        let result = scope.call_protected(provider, ctx_value)?;
-                        match result {
-                            Ok(value) => items = Some(parse_selector_items(scope, value)?),
-                            Err(err) => {
-                                script_error = Some(diagnostics::config_script_error(
-                                    path.as_deref(),
-                                    &sources,
-                                    scope,
-                                    &err,
-                                ));
-                            }
+                let provider_fn = provider.0.clone();
+                cfg.run_entry(|scope| {
+                    let provider = provider_fn.resolve(scope)?;
+                    let ctx_value =
+                        super::host_userdata::mode_context_userdata(scope, ctx.clone())?;
+                    let result = scope.call_protected(provider, ctx_value)?;
+                    match result {
+                        Ok(value) => {
+                            let items = parse_selector_items(scope, value)?;
+                            Ok(Ok(items))
                         }
-                        Ok(())
-                    });
-                cfg.synchronize_callbacks()?;
-                step.map_err(|err| diagnostics::config_retained_error(cfg.path.clone(), &err))?;
-
-                if let Some(err) = script_error {
-                    return Err(err);
-                }
-                items.ok_or_else(|| crate::Error::Validation {
-                    path: cfg.path.clone(),
-                    line: None,
-                    col: None,
-                    message: "selector provider returned no items".to_string(),
-                    excerpt: None,
+                        Err(err) => Ok(Err(err)),
+                    }
                 })
             }
         }

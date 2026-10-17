@@ -6,6 +6,7 @@ use mac_keycode::Chord;
 use script::{config::LoadedConfig, types::ModeFrame};
 pub use script::{
     handler::HandlerResult,
+    render::RenderOutput,
     selector::{SelectorConfig, SelectorItem},
     types::{
         ActionRepeatPermission, Binding, BindingKind, Effect, HandlerRef, ModeCtx, ModeId, ModeRef,
@@ -46,13 +47,9 @@ impl ConfigRuntime {
     }
 
     /// Render the active mode stack into engine-consumable state and warnings.
-    pub fn render(&mut self, stack: &mut ModeStack, ctx: &ModeCtx) -> Result<RuntimeRender, Error> {
+    pub fn render(&mut self, stack: &mut ModeStack, ctx: &ModeCtx) -> Result<RenderOutput, Error> {
         let base_style = self.0.base_style.clone();
-        let output = script::render::render_stack(&mut self.0, &mut stack.0, ctx, &base_style)?;
-        Ok(RuntimeRender {
-            state: output.rendered,
-            warnings: output.warnings,
-        })
+        script::render::render_stack(&mut self.0, &mut stack.0, ctx, &base_style)
     }
 
     /// Execute a handler using normal held-key repeat permissions.
@@ -173,15 +170,6 @@ impl ModeStack {
         self.0.truncate(1);
         changed
     }
-}
-
-/// Result of rendering the active configuration stack.
-#[derive(Debug, Clone)]
-pub struct RuntimeRender {
-    /// Fully rendered runtime state.
-    pub state: RenderedState,
-    /// User-visible warnings emitted during rendering.
-    pub warnings: Vec<Effect>,
 }
 
 /// Construct the root frame for a loaded runtime.

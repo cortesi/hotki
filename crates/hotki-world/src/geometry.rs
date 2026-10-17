@@ -4,7 +4,7 @@ use core_graphics::{display::CGDisplay, geometry::CGRect};
 
 use crate::{DisplayFrame, DisplaysSnapshot, state::display_frame};
 
-pub(crate) fn gather_displays() -> DisplaysSnapshot {
+pub fn gather_displays() -> DisplaysSnapshot {
     let mut frames = Vec::new();
     let mut global_top = 0.0_f32;
     let main = CGDisplay::main();
@@ -49,7 +49,7 @@ pub(crate) fn gather_displays() -> DisplaysSnapshot {
     }
 }
 
-pub(crate) fn display_for_rect(bounds: &CGRect, displays: &[DisplayFrame]) -> Option<u32> {
+pub fn display_for_rect(bounds: &CGRect, displays: &[DisplayFrame]) -> Option<u32> {
     if displays.is_empty() {
         return None;
     }

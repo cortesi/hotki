@@ -2,7 +2,6 @@
 //!
 //! Posts typed user events to the main event loop when requested.
 
-use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use tao::event_loop::EventLoopProxy;
 
@@ -28,7 +27,7 @@ pub enum WakeError {
     SendFailed,
 }
 
-static MAIN_PROXY: Lazy<Mutex<Option<EventLoopProxy<WakeEvent>>>> = Lazy::new(|| Mutex::new(None));
+static MAIN_PROXY: Mutex<Option<EventLoopProxy<WakeEvent>>> = Mutex::new(None);
 
 /// Register the Tao main-thread proxy for later wake-ups.
 pub fn set_main_proxy(proxy: EventLoopProxy<WakeEvent>) {

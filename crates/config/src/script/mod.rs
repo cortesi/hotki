@@ -12,7 +12,6 @@ pub mod handler;
 mod host_args;
 mod host_hotki;
 mod host_parse;
-mod host_runtime;
 pub mod host_userdata;
 pub mod loader;
 /// Checked and cached filesystem module source.
@@ -29,8 +28,6 @@ mod util;
 mod test_script;
 
 pub use config::LoadedConfig;
-#[cfg(test)]
-pub use loader::load_dynamic_config_from_string;
 #[cfg(test)]
 pub use render::render_stack;
 #[cfg(test)]

@@ -302,7 +302,15 @@ fn dispatch_tray_action(
             return;
         }
         TrayAction::Reload => ControlMsg::Reload,
-        TrayAction::OpenPermissions => ControlMsg::OpenPermissionsHelp,
+        TrayAction::OpenPermissions => {
+            if tx
+                .send(UiEvent::Command(UiCommand::ShowPermissionsHelp))
+                .is_err()
+            {
+                tracing::warn!("failed to show permissions help: UI channel closed");
+            }
+            return;
+        }
         TrayAction::About => {
             if tx.send(UiEvent::Command(UiCommand::ShowAbout)).is_err() {
                 tracing::warn!("failed to show About panel: UI channel closed");

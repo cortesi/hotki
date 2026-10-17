@@ -20,7 +20,7 @@ use crate::{
 
 /// Lightweight world implementation backed by periodic polling of focus +
 /// displays.
-pub(crate) struct PollingWorld {
+pub struct PollingWorld {
     core: Arc<WorldCore>,
     poll_tuner: Arc<PollTuner>,
 }

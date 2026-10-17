@@ -18,14 +18,14 @@ pub enum ApplicationResolution {
 /// Minimal running-application record used by platform and deterministic
 /// worlds.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct RunningApplication {
+pub struct RunningApplication {
     pub(crate) name: Option<String>,
     pub(crate) pid: i32,
     pub(crate) terminated: bool,
 }
 
 /// Resolve an exact localized name from a running-application snapshot.
-pub(crate) fn resolve_application(
+pub fn resolve_application(
     applications: &[RunningApplication],
     app_name: &str,
 ) -> ApplicationResolution {

@@ -1,5 +1,3 @@
-#![warn(missing_docs)]
-
 //! Shared logging helpers, CLI argument definitions, and tracing utilities for
 //! the hotki workspace.
 //!

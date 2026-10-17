@@ -7,8 +7,6 @@
 //! explicit repeats through [`RelayKey::repeat`], and balances the gesture
 //! through [`RelayKey::end`]. Process destinations carry chord flags on the
 //! main key but do not post separate modifier transitions.
-#![warn(missing_docs)]
-#![warn(unsafe_op_in_unsafe_fn)]
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},

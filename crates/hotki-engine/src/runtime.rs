@@ -6,7 +6,7 @@ use crate::selector::SelectorState;
 
 /// Stack-based runtime state for dynamic configuration.
 #[derive(Debug)]
-pub(crate) struct RuntimeState {
+pub struct RuntimeState {
     pub(crate) hud_visible: bool,
     pub(crate) stack: ModeStack,
     pub(crate) focus: Option<FocusSnapshot>,
@@ -23,7 +23,7 @@ struct ModeSession {
 
 /// Cloneable portion of runtime state used to roll back a failed refresh.
 #[derive(Clone)]
-pub(crate) struct RuntimeCheckpoint {
+pub struct RuntimeCheckpoint {
     hud_visible: bool,
     stack: ModeStack,
     focus: Option<FocusSnapshot>,
@@ -134,7 +134,7 @@ impl RuntimeState {
     }
 }
 
-pub(crate) fn mode_ctx(window: &Option<FocusSnapshot>, hud: bool, depth: usize) -> ModeCtx {
+pub fn mode_ctx(window: &Option<FocusSnapshot>, hud: bool, depth: usize) -> ModeCtx {
     ModeCtx {
         window: window.clone(),
         hud,

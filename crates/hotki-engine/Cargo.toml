@@ -6,6 +6,9 @@ license = "MIT"
 description = "Hotki core engine: effects, orchestrator, and key handling"
 autotests = false
 
+[lints]
+workspace = true
+
 [dependencies]
 config = { path = "../config" }
 hotki-protocol = { path = "../hotki-protocol" }
@@ -13,7 +16,7 @@ mac-keycode = { path = "../mac-keycode" }
 mac-hotkey = { path = "../mac-hotkey" }
 hotki-world = { path = "../hotki-world" }
 
-tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "test-util", "process", "io-util"] }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "process", "io-util"] }
 tracing = { workspace = true }
 tokio-util = { workspace = true }
 thiserror = { workspace = true }
@@ -24,6 +27,7 @@ libc.workspace = true
 
 [dev-dependencies]
 hotki-world = { path = "../hotki-world", features = ["test-utils"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lib]
 doctest = false

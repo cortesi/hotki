@@ -1,7 +1,7 @@
 use crate::Key;
 
-// Central mapping between enum variants and spec strings for shorthand/non-name
-// specs. Extend this list to cover more punctuation or shorthand.
+/// Central mapping between enum variants and spec strings for shorthand/non-name
+/// specs. Extend this list to cover more punctuation or shorthand.
 macro_rules! key_spec_map {
     ($m:ident, $arg:tt) => {
         $m! { $arg,
@@ -31,6 +31,7 @@ macro_rules! key_spec_map {
     };
 }
 
+/// Helper macro to generate match arms for key-to-spec string conversion.
 macro_rules! to_spec_match {
     ( $key:expr, $( $k:ident => $s:expr, )* ) => {
         match $key {
@@ -40,6 +41,7 @@ macro_rules! to_spec_match {
     }
 }
 
+/// Helper macro to generate match arms for spec string to key conversion.
 macro_rules! from_spec_match {
     ( $s:expr, $( $k:ident => $v:expr, )* ) => {{
         match $s {
@@ -49,7 +51,7 @@ macro_rules! from_spec_match {
     }}
 }
 
-// Aliases that only apply to parsing specs (not emitted by to_spec).
+/// Aliases that only apply to parsing specs (not emitted by to_spec).
 macro_rules! key_spec_aliases {
     ($m:ident, $arg:expr) => {
         $m! { $arg,
@@ -123,6 +125,7 @@ pub fn to_spec(key: Key) -> String {
     s.to_ascii_lowercase()
 }
 
+#[allow(clippy::multiple_inherent_impl)]
 impl Key {
     /// Parses a key specification string into a `Key`.
     ///

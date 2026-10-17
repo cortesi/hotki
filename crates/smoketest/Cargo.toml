@@ -26,11 +26,9 @@ objc2-foundation = { workspace = true }
 objc2 = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
-config = { path = "../config" }
 thiserror = { workspace = true }
 libc = { workspace = true }
 parking_lot = { workspace = true }
-serde = { workspace = true, features = ["derive"] }
 core-graphics = { workspace = true }
 core-foundation = { workspace = true }
 tokio = { workspace = true, features = ["rt", "time"] }

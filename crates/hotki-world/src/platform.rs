@@ -29,7 +29,7 @@ use crate::{
 /// running-application list is maintained by the process's main run loop, so
 /// callers rely on Hotki's active tao loop for launch and termination
 /// freshness.
-pub(crate) fn resolve_running_application(app_name: &str) -> ApplicationResolution {
+pub fn resolve_running_application(app_name: &str) -> ApplicationResolution {
     let applications = NSWorkspace::sharedWorkspace().runningApplications();
     let applications: Vec<_> = applications
         .iter()
@@ -62,13 +62,13 @@ fn localized_name(name: &NSString) -> String {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct PlatformSnapshot {
+pub struct PlatformSnapshot {
     pub(crate) focused: Option<FocusSnapshot>,
     pub(crate) displays: DisplaysSnapshot,
     pub(crate) capabilities: Capabilities,
 }
 
-pub(crate) fn capture_platform_snapshot() -> PlatformSnapshot {
+pub fn capture_platform_snapshot() -> PlatformSnapshot {
     let capabilities = Capabilities {
         accessibility: accessibility_ok().into(),
         input_monitoring: input_monitoring_ok().into(),
