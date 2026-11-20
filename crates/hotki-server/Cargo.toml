@@ -34,8 +34,5 @@ mac-keycode = { path = "../mac-keycode" }
 hotki-world = { path = "../hotki-world", features = ["test-utils"] }
 tokio = { workspace = true, features = ["test-util"] }
 
-[package.metadata.cargo-machete]
-ignored = []
-
 [lib]
 doctest = false

@@ -44,11 +44,6 @@ rmp-serde = "1.3.0"
 missing_docs = "warn"
 unsafe_op_in_unsafe_fn = "warn"
 
-# Can't be used with any crate with examples or tests (!?). Best to enable this
-# briefly, run cargo clippy --locked (without --tests and --examples), fix unused deps,
-# then disable it again.
-# unused_crate_dependencies = "warn"
-
 # unused_results = "warn"
 # unreachable_pub = "warn"
 # unqualified_local_imports = "warn"
@@ -89,7 +84,7 @@ schema-version = 1
 requires-nanocode = ">=0.1, <0.2"
 features = "default"
 cargo-release = "mac-keycode"
-tidy-hooks = [["cargo", "xtask", "luau"], ["cargo", "xtask", "edev"], ["cargo-machete"]]
+tidy-hooks = [["cargo", "xtask", "luau"], ["cargo", "xtask", "edev"]]
 
 [profile.dev]
 debug = "line-tables-only"

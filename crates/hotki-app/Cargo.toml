@@ -12,10 +12,6 @@ workspace = true
 [features]
 devtools = ["dep:eguidev_runtime"]
 
-# objc2-quartz-core used via unsafe FFI (setCornerRadius)
-[package.metadata.cargo-machete]
-ignored = ["objc2-quartz-core"]
-
 [dependencies]
 hotki-server = { path = "../hotki-server" }
 permissions = { path = "../permissions" }
