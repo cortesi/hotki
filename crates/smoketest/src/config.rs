@@ -113,6 +113,7 @@ mod tests {
             total_ms: 1,
         };
 
+        assert_eq!(budget.remaining(), None);
         assert_eq!(budget.remaining_ms(), None);
         assert!(budget.is_expired());
     }

@@ -332,10 +332,17 @@ fn build_package_binary(
     if !features.is_empty() {
         command.arg("--features").arg(features.join(","));
     }
-    let output = command.output().map_err(|source| Error::CommandStart {
-        program: "cargo".to_string(),
-        source,
-    })?;
+    let output = command
+        .spawn()
+        .map_err(|source| Error::CommandStart {
+            program: "cargo".to_string(),
+            source,
+        })?
+        .wait_with_output()
+        .map_err(|source| Error::Io {
+            path: PathBuf::from("cargo"),
+            source,
+        })?;
     if !output.status.success() {
         return Err(Error::CommandFailed {
             program: "cargo".to_string(),

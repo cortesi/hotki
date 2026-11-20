@@ -214,6 +214,7 @@ fn style_script_error<'s>(
     let (line, col, excerpt) = err
         .primary_frame()
         .and_then(|frame| frame.line_number())
+        .filter(|&line| line > 0)
         .map(|line| {
             let line = line as usize;
             (Some(line), Some(1), Some(excerpt_at(source, line, 1)))

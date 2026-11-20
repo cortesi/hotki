@@ -576,13 +576,13 @@ impl HotkiApp {
 
     /// Propagate one runtime-health snapshot to every normal UI surface.
     fn apply_runtime_health(&mut self) {
-        if !self.presented_health().server_connected() {
-            self.hud.clear_key_state();
-        }
         let health = self
             .runtime_health_override
             .as_deref()
             .unwrap_or(&self.runtime_health);
+        if !health.server_connected() {
+            self.hud.clear_key_state();
+        }
         self.main_window.set_runtime_health(health);
         if let Some(tray) = self.tray.as_ref() {
             tray.set_runtime_health(health);
