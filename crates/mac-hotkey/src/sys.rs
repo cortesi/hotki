@@ -124,7 +124,7 @@ fn classify_tap_event(
     }
 
     let matched = crate::match_event(inner, code, mods);
-    let matched_intercept = matched.as_ref().map(|(_, reg)| reg.intercept);
+    let matched_intercept = matched.map(|(_, reg)| reg.intercept);
     let suspended = inner.suspend > 0;
     let capture = inner.capture_all > 0;
     let mut decision = policy::classify(suspended, matched_intercept);
@@ -137,7 +137,7 @@ fn classify_tap_event(
     let logical = if decision.emit {
         matched.map(|(id, reg)| LogicalPress {
             id,
-            hotkey: reg.hotkey,
+            hotkey: reg.hotkey.clone(),
         })
     } else {
         None
@@ -203,7 +203,8 @@ pub fn run_event_loop(
         cge::CGEventTapOptions::Default,
         vec![cge::CGEventType::KeyDown, cge::CGEventType::KeyUp],
         move |_proxy, etype, event| {
-            // Ignore events we injected ourselves either by PID or by custom tag.
+            // Ignore events we injected ourselves either by PID or by custom
+            // tag.
             let src_pid = event.get_integer_value_field(FIELD_EVENT_SOURCE_UNIX_PROCESS_ID) as u32;
             let user_tag = event.get_integer_value_field(FIELD_EVENT_SOURCE_USER_DATA);
             if user_tag == crate::HOTK_TAG || src_pid == process::id() {
@@ -268,12 +269,15 @@ pub fn run_event_loop(
                     let p = tap_port_ptr_cb.load(Ordering::SeqCst) as CFMachPortRef;
                     if !p.is_null() {
                         warn!("tap_disabled_by_os_reenabling");
-                        // SAFETY: `p` is a valid CFMachPortRef because it was created by
-                        // `CGEventTap::new` and its pointer was stored in `tap_port_ptr_cb`
-                        // before the run loop started. It remains valid for the lifetime of
-                        // the tap, which is tied to the thread running this callback.
+                        // SAFETY: `p` is a valid CFMachPortRef because it was
+                        // created by `CGEventTap::new` and its pointer was
+                        // stored in `tap_port_ptr_cb` before the run loop
+                        // started. It remains valid for the lifetime of
+                        // the tap, which is tied to the thread running this
+                        // callback.
                         unsafe { CGEventTapEnable(p, true) };
-                        // SAFETY: `p` has the same tap-owned lifetime described above.
+                        // SAFETY: `p` has the same tap-owned lifetime described
+                        // above.
                         status_cb.record_reenable(unsafe { CGEventTapIsEnabled(p) });
                     }
                     CallbackResult::Keep

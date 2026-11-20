@@ -245,12 +245,7 @@ impl Manager {
     ///
     /// Use [`Manager::intercept`] to swallow matching events instead.
     pub fn watch(&self, hotkey: Chord) -> u32 {
-        let _g = self.write_lock.lock();
-        let mut inner = self.inner.load().as_ref().clone();
-        let id = inner.register(hotkey.clone(), false);
-        self.inner.store(Arc::new(inner));
-        debug!(id, code = ?hotkey.key, mods = ?hotkey.modifiers, intercept = false, "register_watch");
-        id
+        self.register(hotkey, false)
     }
 
     /// Register a hotkey that intercepts matching key events.
@@ -262,11 +257,20 @@ impl Manager {
     ///
     /// Use [`Manager::watch`] to observe events without intercepting.
     pub fn intercept(&self, hotkey: Chord) -> u32 {
+        self.register(hotkey, true)
+    }
+
+    fn register(&self, hotkey: Chord, intercept: bool) -> u32 {
         let _g = self.write_lock.lock();
         let mut inner = self.inner.load().as_ref().clone();
-        let id = inner.register(hotkey.clone(), true);
+        let id = inner.register(hotkey.clone(), intercept);
         self.inner.store(Arc::new(inner));
-        debug!(id, code = ?hotkey.key, mods = ?hotkey.modifiers, intercept = true, "register_intercept");
+        let label = if intercept {
+            "register_intercept"
+        } else {
+            "register_watch"
+        };
+        debug!(id, code = ?hotkey.key, mods = ?hotkey.modifiers, intercept, "{label}");
         id
     }
 
@@ -312,9 +316,8 @@ impl Manager {
         let _g = self.write_lock.lock();
         let mut inner = self.inner.load().as_ref().clone();
         inner.suspend = inner.suspend.saturating_add(1);
+        let suspend = inner.suspend;
         self.inner.store(Arc::new(inner));
-
-        let suspend = self.inner.load().suspend;
         trace!(count = suspend, "suspend");
 
         SuspendGuard {
@@ -332,9 +335,8 @@ impl Manager {
         let _g = self.write_lock.lock();
         let mut inner = self.inner.load().as_ref().clone();
         inner.capture_all = inner.capture_all.saturating_add(1);
+        let capture_all = inner.capture_all;
         self.inner.store(Arc::new(inner));
-
-        let capture_all = self.inner.load().capture_all;
         trace!(count = capture_all, "capture_all_on");
 
         CaptureGuard {
@@ -356,8 +358,9 @@ impl Drop for SuspendGuard {
         let mut inner = self.inner.load().as_ref().clone();
         if inner.suspend > 0 {
             inner.suspend -= 1;
+            let count = inner.suspend;
             self.inner.store(Arc::new(inner));
-            trace!(count = self.inner.load().suspend, "resume");
+            trace!(count, "resume");
         }
     }
 }
@@ -374,8 +377,9 @@ impl Drop for CaptureGuard {
         let mut inner = self.inner.load().as_ref().clone();
         if inner.capture_all > 0 {
             inner.capture_all -= 1;
+            let count = inner.capture_all;
             self.inner.store(Arc::new(inner));
-            trace!(count = self.inner.load().capture_all, "capture_all_off");
+            trace!(count, "capture_all_off");
         }
     }
 }
@@ -398,27 +402,25 @@ impl Manager {
 }
 
 // Matching logic used by the callback, kept testable.
-fn match_event(
-    inner: &Inner,
+fn match_event<'a>(
+    inner: &'a Inner,
     code: Code,
     modifiers: &HashSet<Modifier>,
-) -> Option<(u32, Registration)> {
+) -> Option<(u32, &'a Registration)> {
     // Match by exact code and modifiers equality
     // Note: Only consider Command/Control/Option/Shift for matching
-    // If multiple registrations exist for the same chord, prefer an intercepting
-    // registration to ensure the keystroke is swallowed.
-    let mut best: Option<(u32, Registration)> = None;
+    // If multiple registrations exist for the same chord, prefer an
+    // intercepting registration to ensure the keystroke is swallowed.
+    let mut best: Option<(u32, &'a Registration)> = None;
     let target_mods = normalize_mods(modifiers);
     for (id, reg) in inner.regs.iter() {
         if reg.hotkey.key == code && reg.normalized_mods == target_mods {
-            let candidate = (*id, reg.clone());
-            match &best {
-                None => best = Some(candidate),
-                Some((_, breg)) => {
-                    if !breg.intercept && reg.intercept {
-                        best = Some(candidate);
-                    }
+            match best {
+                None => best = Some((*id, reg)),
+                Some((_, breg)) if !breg.intercept && reg.intercept => {
+                    best = Some((*id, reg));
                 }
+                Some(_) => {}
             }
         }
     }
