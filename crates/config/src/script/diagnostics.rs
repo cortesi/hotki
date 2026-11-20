@@ -126,7 +126,11 @@ fn compile_location(err: &CompileError) -> Option<(usize, usize)> {
 }
 
 /// Extract a readable message from a scoped script error value.
-fn script_error_message<'s>(scope: &Scope<'s>, err: &ScriptError<'s>, noun: &str) -> String {
+pub(crate) fn script_error_message<'s>(
+    scope: &Scope<'s>,
+    err: &ScriptError<'s>,
+    noun: &str,
+) -> String {
     from_scoped_value::<String>(scope, err.value())
         .unwrap_or_else(|_| format!("{noun} raised a {} value", err.value().type_name()))
 }

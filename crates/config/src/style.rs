@@ -60,10 +60,40 @@ pub struct ResolvedStyle {
     pub provenance: StyleProvenance,
 }
 
-/// Resolve the effective style for a config path by looking for a sibling `style.luau`.
-pub fn resolve_style(config_path: &Path) -> Result<ResolvedStyle, Error> {
+/// Return the sibling `style.luau` path next to `config_path`.
+fn sibling_style_path(config_path: &Path) -> PathBuf {
     let dir = config_path.parent().unwrap_or_else(|| Path::new("."));
-    let override_path = dir.join(STYLE_FILE_NAME);
+    dir.join(STYLE_FILE_NAME)
+}
+
+/// Read an optional UTF-8 file, returning `Ok(None)` when missing.
+pub(crate) fn read_optional_file(path: &Path) -> Result<Option<String>, Error> {
+    match fs::read_to_string(path) {
+        Ok(source) => Ok(Some(source)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Error::Read {
+            path: Some(path.to_path_buf()),
+            message: error.to_string(),
+        }),
+    }
+}
+
+/// Evaluate style override source and build its resolved style with provenance.
+pub(crate) fn resolve_style_source(path: &Path, source: &str) -> Result<ResolvedStyle, Error> {
+    let overlay = eval_style_source(source, path)?;
+    let provenance_path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    Ok(ResolvedStyle {
+        style: overlay_raw(Style::default(), &overlay),
+        provenance: StyleProvenance::Override {
+            path: provenance_path,
+        },
+    })
+}
+
+/// Resolve the effective style for a config path by looking for a sibling
+/// `style.luau`.
+pub fn resolve_style(config_path: &Path) -> Result<ResolvedStyle, Error> {
+    let override_path = sibling_style_path(config_path);
     resolve_style_from_override_path(Some(&override_path))
 }
 
@@ -77,43 +107,19 @@ pub fn resolve_style_from_override_path(
             provenance: StyleProvenance::DefaultOnly,
         });
     };
-    let source = match fs::read_to_string(path) {
-        Ok(source) => source,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(ResolvedStyle {
-                style: Style::default(),
-                provenance: StyleProvenance::DefaultOnly,
-            });
-        }
-        Err(error) => {
-            return Err(Error::Read {
-                path: Some(path.to_path_buf()),
-                message: error.to_string(),
-            });
-        }
+    let Some(source) = read_optional_file(path)? else {
+        return Ok(ResolvedStyle {
+            style: Style::default(),
+            provenance: StyleProvenance::DefaultOnly,
+        });
     };
-    let overlay = eval_style_source(&source, path)?;
-    let provenance_path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    Ok(ResolvedStyle {
-        style: overlay_raw(Style::default(), &overlay),
-        provenance: StyleProvenance::Override {
-            path: provenance_path,
-        },
-    })
+    resolve_style_source(path, &source)
 }
 
 /// Read sibling `style.luau` source if it exists next to `config_path`.
 pub fn read_sibling_style_source(config_path: &Path) -> Result<Option<(PathBuf, String)>, Error> {
-    let dir = config_path.parent().unwrap_or_else(|| Path::new("."));
-    let path = dir.join(STYLE_FILE_NAME);
-    match fs::read_to_string(&path) {
-        Ok(source) => Ok(Some((path, source))),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(Error::Read {
-            path: Some(path),
-            message: error.to_string(),
-        }),
-    }
+    let path = sibling_style_path(config_path);
+    Ok(read_optional_file(&path)?.map(|source| (path, source)))
 }
 
 /// Overlay raw style overrides onto this base style using current values as
@@ -204,10 +210,14 @@ fn style_script_error<'s>(
     scope: &Scope<'s>,
     err: &ScriptError<'s>,
 ) -> Error {
-    let message = from_scoped_value::<String>(scope, err.value())
-        .unwrap_or_else(|_| format!("style script raised a {} value", err.value().type_name()));
-    let (line, col, excerpt) = style_traceback_location(err.traceback(), path)
-        .map(|(line, col)| (Some(line), Some(col), Some(excerpt_at(source, line, col))))
+    let message = diagnostics::script_error_message(scope, err, "style script");
+    let (line, col, excerpt) = err
+        .primary_frame()
+        .and_then(|frame| frame.line_number())
+        .map(|line| {
+            let line = line as usize;
+            (Some(line), Some(1), Some(excerpt_at(source, line, 1)))
+        })
         .unwrap_or((None, None, None));
     Error::Validation {
         path: Some(path.to_path_buf()),
@@ -216,28 +226,6 @@ fn style_script_error<'s>(
         message,
         excerpt,
     }
-}
-
-/// Extract the first traceback line that matches one style path.
-fn style_traceback_location(traceback: Option<&str>, path: &Path) -> Option<(usize, usize)> {
-    let expected = path.to_string_lossy();
-    traceback?.lines().find_map(|line| {
-        let line = line.trim();
-        let index = line
-            .char_indices()
-            .find_map(|(index, ch)| (ch == ':').then_some(index))?;
-        let found = &line[..index];
-        if found != expected {
-            return None;
-        }
-        let rest = &line[index + 1..];
-        let digits = rest
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect::<String>();
-        let line_no = digits.parse::<usize>().ok()?;
-        Some((line_no, 1))
-    })
 }
 
 #[cfg(test)]
@@ -251,7 +239,6 @@ mod tests {
         Style, StyleProvenance, eval_style_source, overlay_raw, resolve_style,
         resolve_style_from_override_path,
     };
-
     use crate::test_support::test_dir as create_test_dir;
 
     fn test_dir(name: &str) -> PathBuf {
@@ -418,5 +405,30 @@ mod tests {
             resolve_style_from_override_path(Some(&style_path)).expect_err("style should fail");
 
         assert!(err.pretty().contains("notify.timeout must be finite"));
+    }
+
+    #[test]
+    fn style_runtime_error_reports_line_for_long_paths() {
+        let long_path = PathBuf::from(
+            "/Users/example/very/deeply/nested/configuration/directory/with/long/name/style.luau",
+        );
+        let source = "local x = 1\nerror(\"boom\")\nreturn {}\n";
+        let err = super::eval_style_source(source, &long_path).expect_err("runtime error");
+
+        match err {
+            crate::Error::Validation {
+                path,
+                line,
+                excerpt,
+                message,
+                ..
+            } => {
+                assert_eq!(path.as_deref(), Some(long_path.as_path()));
+                assert_eq!(line, Some(2));
+                assert!(excerpt.is_some());
+                assert!(message.contains("boom"), "unexpected message: {message}");
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
     }
 }

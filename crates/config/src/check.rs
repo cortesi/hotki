@@ -1,6 +1,6 @@
 //! Luau configuration validation helpers.
 
-use std::{fs, io::ErrorKind, path::Path};
+use std::{fs, path::Path};
 
 use ruau::{
     bytecode::CompileOptions,
@@ -12,7 +12,10 @@ use ruau::{
 use crate::{
     Error, LuauApiSurface, Style, StyleProvenance, luau_api_surface,
     script::{diagnostics, loader::load_dynamic_config_with_style},
-    style::{ResolvedStyle, eval_style_source, overlay_raw, read_sibling_style_source},
+    style::{
+        ResolvedStyle, eval_style_source, read_optional_file, read_sibling_style_source,
+        resolve_style_source,
+    },
 };
 
 /// Summary of a successful Luau validation run.
@@ -33,14 +36,7 @@ pub fn check_luau_config(path: &Path) -> Result<LuauCheckReport, Error> {
     let resolved_style = if let Some((style_path, source)) = read_sibling_style_source(&canonical)?
     {
         analyze_style_file(&style_path, &source)?;
-        let overlay = eval_style_source(&source, &style_path)?;
-        let provenance_path = fs::canonicalize(&style_path).unwrap_or(style_path);
-        ResolvedStyle {
-            style: overlay_raw(Style::default(), &overlay),
-            provenance: StyleProvenance::Override {
-                path: provenance_path,
-            },
-        }
+        resolve_style_source(&style_path, &source)?
     } else {
         ResolvedStyle {
             style: Style::default(),
@@ -65,15 +61,8 @@ pub fn check_luau_config(path: &Path) -> Result<LuauCheckReport, Error> {
 
 /// Analyze and validate one optional standalone `style.luau` file.
 pub fn check_luau_style_file(path: &Path) -> Result<bool, Error> {
-    let source = match fs::read_to_string(path) {
-        Ok(source) => source,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(false),
-        Err(err) => {
-            return Err(Error::Read {
-                path: Some(path.to_path_buf()),
-                message: err.to_string(),
-            });
-        }
+    let Some(source) = read_optional_file(path)? else {
+        return Ok(false);
     };
     check_luau_style_source(path, &source)?;
     Ok(true)
