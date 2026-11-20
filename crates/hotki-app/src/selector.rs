@@ -11,7 +11,7 @@ use crate::{
     devtools,
     display::{DisplayMetrics, WindowGeometry},
     fonts,
-    nswindow::{apply_transparent_rounded, frame_by_title, set_on_all_spaces},
+    nswindow::configure_overlay_window,
     overlay::OverlayWindow,
 };
 
@@ -114,12 +114,9 @@ impl SelectorWindow {
         }
     }
 
-    /// Update selector style in-place and clear cached placement when it
-    /// changes.
+    /// Update selector style in-place.
     pub fn set_style(&mut self, style: SelectorStyle) {
-        if self.style != style {
-            self.style = style;
-        }
+        self.style = style;
     }
 
     /// Update display metrics used for positioning and clear cached placement
@@ -319,7 +316,7 @@ impl SelectorWindow {
             return;
         };
 
-        let model = self.view_model(ctx, snapshot);
+        let SelectorViewModel { geometry, snapshot } = self.view_model(ctx, snapshot);
 
         let mut builder = ViewportBuilder::default()
             .with_title("Hotki Selector")
@@ -328,13 +325,12 @@ impl SelectorWindow {
             .with_transparent(true)
             .with_has_shadow(false)
             .with_visible(true)
-            .with_inner_size(model.geometry.size);
+            .with_inner_size(geometry.size);
         builder = self
             .viewport
-            .sync_builder(ctx, builder, model.geometry.pos, model.geometry.size);
+            .sync_builder(ctx, builder, geometry.pos, geometry.size);
 
         let assets = self.render_assets();
-        let snapshot = model.snapshot.clone();
         ctx.show_viewport_immediate(self.viewport.id(), builder, move |vp_ui, _| {
             devtools::viewport_frame(devmcp, vp_ui, "selector", "selector.panel", |vp_ui| {
                 let border = Self::rgba(assets.style.border, BG_ALPHA);
@@ -357,18 +353,15 @@ impl SelectorWindow {
             });
         });
 
-        if !self.window_configured && frame_by_title("Hotki Selector").is_some() {
-            if let Err(e) = apply_transparent_rounded("Hotki Selector", SELECTOR_RADIUS as f64) {
-                tracing::error!("{}", e);
+        if !self.window_configured {
+            match configure_overlay_window("Hotki Selector", SELECTOR_RADIUS as f64, true) {
+                Ok(true) => self.window_configured = true,
+                Ok(false) => {}
+                Err(e) => tracing::error!("{}", e),
             }
-            if let Err(e) = set_on_all_spaces("Hotki Selector") {
-                tracing::error!("{}", e);
-            }
-            self.window_configured = true;
         }
 
-        self.viewport
-            .record_geometry(model.geometry.pos, model.geometry.size);
+        self.viewport.record_geometry(geometry.pos, geometry.size);
     }
 
     /// Build selector render values that are reused throughout one frame.

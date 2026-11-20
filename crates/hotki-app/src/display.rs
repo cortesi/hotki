@@ -38,14 +38,16 @@ impl DisplayMetrics {
     /// Active display frame, falling back to `DEFAULT_FRAME` when unknown.
     #[must_use]
     pub fn active_frame(&self) -> DisplayFrame {
-        self.active_frame_or_default()
+        self.active
+            .or_else(|| self.frames.first().copied())
+            .unwrap_or(DEFAULT_FRAME)
     }
 
     /// Active display bounds with the global coordinate conversion anchor.
     #[must_use]
     pub fn active_bounds(&self) -> DisplayBounds {
         DisplayBounds {
-            frame: self.active_frame_or_default(),
+            frame: self.active_frame(),
             global_top: self.global_top(),
         }
     }
@@ -58,13 +60,6 @@ impl DisplayMetrics {
         } else {
             self.active_frame().top()
         }
-    }
-
-    /// Active display frame without recomputing bounds.
-    fn active_frame_or_default(&self) -> DisplayFrame {
-        self.active
-            .or_else(|| self.frames.first().copied())
-            .unwrap_or(DEFAULT_FRAME)
     }
 }
 

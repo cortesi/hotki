@@ -8,7 +8,7 @@ use eguidev::{DevMcp, DevUiExt, WidgetValue, container};
 use hotki_protocol::NotifyKind;
 use objc2_app_kit::NSApplication;
 use objc2_foundation::MainThreadMarker;
-pub use permissions::PermissionsStatus;
+pub use permissions::{PermissionsStatus, check_permissions};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
@@ -183,7 +183,7 @@ impl PermissionsHelp {
                 if wctx.input(|i| i.viewport().close_requested()) {
                     self.visible = false;
                     self.want_focus = false;
-                    wctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                    wctx.send_viewport_cmd(ViewportCommand::Visible(false));
                     return;
                 }
                 if self.want_focus {
@@ -398,11 +398,6 @@ fn permission_status_parts(enabled: bool) -> (Color32, &'static str) {
     } else {
         (Color32::from_rgb(220, 50, 47), "Not granted")
     }
-}
-
-/// Query the current process permissions.
-pub fn check_permissions() -> PermissionsStatus {
-    ::permissions::check_permissions()
 }
 
 /// Return whether AppKit currently considers Hotki the active application.

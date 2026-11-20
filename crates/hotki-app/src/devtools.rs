@@ -24,7 +24,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
     app::{HudPresentation, NotificationPresentation, UiCommand, UiEvent},
-    diagnostics::DiagnosticStore,
+    diagnostics::{self, DiagnosticStore},
     health::{InputProjection, RuntimeHealth, RuntimeState},
     logs,
     notification::{NotificationStackAlias, render_stack_metadata},
@@ -97,15 +97,6 @@ impl FixtureRuntime {
     /// Clone the shared diagnostic store for another renderer.
     pub(crate) fn diagnostic_store(&self) -> DiagnosticStore {
         self.diagnostics.clone()
-    }
-}
-
-/// Stable diagnostic label for one permission state.
-fn permission_state_label(state: PermissionState) -> &'static str {
-    match state {
-        PermissionState::Granted => "granted",
-        PermissionState::Denied => "denied",
-        PermissionState::Unknown => "unknown",
     }
 }
 
@@ -1052,14 +1043,9 @@ impl FixtureBridge {
 
     /// Inject a complete key press through the runtime/server lane.
     fn inject_key(&self, ident: &str) -> Result<(), String> {
-        self.inject_key_with_reporting(ident, true)
-    }
-
-    /// Inject a complete key press through the runtime/server lane.
-    fn inject_key_with_reporting(&self, ident: &str, report_errors: bool) -> Result<(), String> {
         self.send_control(ControlMsg::InjectKey {
             ident: ident.to_string(),
-            report_errors,
+            report_errors: true,
         })
     }
 
@@ -1150,75 +1136,67 @@ pub fn render_app_anchors(
     egui::Area::new(egui::Id::unique("hotki.devtools.anchors"))
         .fixed_pos(egui::Pos2::ZERO)
         .show(ctx, |ui| {
-            readiness_anchor(ui, "app.ready", WidgetValue::Bool(true));
-            readiness_anchor(
+            value_anchor(ui, "app.ready", WidgetValue::Bool(true));
+            value_anchor(
                 ui,
                 "app.about.opened",
                 WidgetValue::Bool(about_panel_visible),
             );
-            readiness_anchor(
+            value_anchor(
                 ui,
                 "app.server.connected",
                 WidgetValue::Bool(runtime_health.server_connected()),
             );
-            readiness_anchor(
+            value_anchor(
                 ui,
                 "app.runtime.phase",
                 WidgetValue::Text(runtime_health.phase().label().to_string()),
             );
-            readiness_anchor(
+            value_anchor(
                 ui,
                 "app.runtime.permissions.accessibility",
                 WidgetValue::Text(
-                    permission_state_label(runtime_health.permissions.accessibility).to_string(),
+                    diagnostics::permission_label(runtime_health.permissions.accessibility)
+                        .to_string(),
                 ),
             );
-            readiness_anchor(
+            value_anchor(
                 ui,
                 "app.runtime.permissions.input_monitoring",
                 WidgetValue::Text(
-                    permission_state_label(runtime_health.permissions.input_monitoring).to_string(),
+                    diagnostics::permission_label(runtime_health.permissions.input_monitoring)
+                        .to_string(),
                 ),
             );
-            readiness_anchor(
+            value_anchor(
                 ui,
                 "app.runtime.retry",
                 WidgetValue::Text(runtime_health.retry().label().to_string()),
             );
-            readiness_anchor(
+            value_anchor(
                 ui,
                 "app.input.blocked",
                 WidgetValue::Bool(runtime_health.input.blocked),
             );
-            readiness_anchor(
+            value_anchor(
                 ui,
                 "app.input.secure_input",
                 WidgetValue::Text(
-                    match runtime_health.input.secure_input {
-                        SecureInputState::Unknown => "unknown",
-                        SecureInputState::Inactive => "inactive",
-                        SecureInputState::Active => "active",
-                    }
-                    .to_string(),
+                    diagnostics::secure_input_label(runtime_health.input.secure_input).to_string(),
                 ),
             );
-            readiness_anchor(
+            value_anchor(
                 ui,
                 "app.server.bindings.loaded",
                 WidgetValue::Bool(!server_bindings.is_empty()),
             );
-            readiness_anchor(
+            value_anchor(
                 ui,
                 "app.server.bindings",
                 WidgetValue::Text(server_bindings.join(",")),
             );
             render_stack_metadata(ui, notification_stack);
         });
-}
-
-/// Record one tiny root-viewport readiness anchor.
-fn readiness_anchor(ui: &mut egui::Ui, id: &'static str, value: WidgetValue) {
-    value_anchor(ui, id, value);
 }
 
 #[cfg(test)]

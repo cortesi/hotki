@@ -348,7 +348,7 @@ fn classify_health_event(entry: &LogEntry) -> Option<&'static str> {
 }
 
 /// Stable report label for one permission observation.
-fn permission_label(state: permissions::PermissionState) -> &'static str {
+pub(crate) fn permission_label(state: permissions::PermissionState) -> &'static str {
     match state {
         permissions::PermissionState::Granted => "granted",
         permissions::PermissionState::Denied => "denied",
@@ -374,7 +374,7 @@ fn tap_lifecycle_label(lifecycle: TapLifecycle) -> &'static str {
 }
 
 /// Stable report label for a Secure Input observation.
-fn secure_input_label(state: SecureInputState) -> &'static str {
+pub(crate) fn secure_input_label(state: SecureInputState) -> &'static str {
     match state {
         SecureInputState::Unknown => "unknown",
         SecureInputState::Inactive => "inactive",

@@ -38,7 +38,7 @@ static TRAY_ICON_PNG: &[u8] = if cfg!(debug_assertions) {
 fn tray_icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
     let image = image::load_from_memory(TRAY_ICON_PNG).ok()?.to_rgba8();
     let (width, height) = image.dimensions();
-    Some((image.to_vec(), width, height))
+    Some((image.into_raw(), width, height))
 }
 
 /// Decode the status-item icon.
@@ -222,11 +222,15 @@ pub fn show_about_panel() -> Option<AboutPanel> {
     let mut keys: Vec<&NSString> = Vec::new();
     let mut objects: Vec<Retained<AnyObject>> = Vec::new();
 
+    // SAFETY: `NSAboutPanelOptionApplicationName` is an immutable AppKit extern
+    // constant.
     keys.push(unsafe { NSAboutPanelOptionApplicationName });
     objects.push(Retained::into_super(Retained::into_super(
         NSString::from_str("Hotki"),
     )));
 
+    // SAFETY: `NSAboutPanelOptionApplicationVersion` is an immutable AppKit
+    // extern constant.
     keys.push(unsafe { NSAboutPanelOptionApplicationVersion });
     objects.push(Retained::into_super(Retained::into_super(
         NSString::from_str(env!("CARGO_PKG_VERSION")),
@@ -234,6 +238,8 @@ pub fn show_about_panel() -> Option<AboutPanel> {
 
     if let Some(icon) = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(TRAY_ICON_PNG))
     {
+        // SAFETY: `NSAboutPanelOptionApplicationIcon` is an immutable AppKit
+        // extern constant.
         keys.push(unsafe { NSAboutPanelOptionApplicationIcon });
         objects.push(Retained::into_super(Retained::into_super(icon)));
     }
@@ -243,12 +249,17 @@ pub fn show_about_panel() -> Option<AboutPanel> {
         env!("CARGO_PKG_DESCRIPTION"),
         env!("CARGO_PKG_REPOSITORY")
     );
+    // SAFETY: `NSAboutPanelOptionCredits` is an immutable AppKit extern
+    // constant.
     keys.push(unsafe { NSAboutPanelOptionCredits });
     objects.push(Retained::into_super(Retained::into_super(
         NSAttributedString::from_nsstring(&NSString::from_str(&credits)),
     )));
 
     let options = NSDictionary::from_retained_objects(&keys, &objects);
+    // SAFETY: Running on the AppKit main thread (verified by
+    // `MainThreadMarker`) and every key/value pair in `options` matches the
+    // documented AppKit types.
     unsafe { application.orderFrontStandardAboutPanelWithOptions(&options) };
     let windows = application.windows();
     let panel = windows
@@ -266,6 +277,8 @@ pub fn show_about_panel() -> Option<AboutPanel> {
 
 /// Force activation for an Accessory app after a user invokes its status item.
 fn force_activate(application: &NSApplication) {
+    // SAFETY: `application` is the main-thread `NSApplication` instance and
+    // `activateIgnoringOtherApps:` accepts a single `BOOL` argument.
     unsafe {
         let _: () = msg_send![application, activateIgnoringOtherApps: true];
     }

@@ -690,13 +690,16 @@ impl NotificationCenter {
                     },
                 );
             });
-            if !it.window_configured && nswindow::frame_by_title("Hotki Notification").is_some() {
-                if let Err(e) =
-                    nswindow::apply_transparent_rounded("Hotki Notification", self.radius as f64)
-                {
-                    tracing::error!("{}", e);
+            if !it.window_configured {
+                match nswindow::configure_overlay_window(
+                    "Hotki Notification",
+                    self.radius as f64,
+                    false,
+                ) {
+                    Ok(true) => it.window_configured = true,
+                    Ok(false) => {}
+                    Err(e) => tracing::error!("{}", e),
                 }
-                it.window_configured = true;
             }
             it.viewport.record_geometry(it.current_pos, it.size);
         }

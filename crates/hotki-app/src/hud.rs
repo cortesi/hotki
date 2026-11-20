@@ -13,7 +13,7 @@ use crate::{
     devtools,
     display::{DisplayMetrics, WindowGeometry},
     fonts,
-    nswindow::{apply_transparent_rounded, frame_by_title, set_on_all_spaces},
+    nswindow::configure_overlay_window,
     overlay::OverlayWindow,
 };
 
@@ -274,7 +274,7 @@ impl Hud {
     ) {
         let tokens = self.tokens_for_chord(chord);
         let rounding = egui::CornerRadius::same(self.cfg.key_radius as u8);
-        let visuals = ui.visuals().clone();
+        let stroke = ui.visuals().widgets.inactive.bg_stroke;
         for (i, (tok, is_mod)) in tokens.iter().enumerate() {
             if i > 0 {
                 ui.add_space(KEY_PLUS_GAP);
@@ -290,7 +290,6 @@ impl Hud {
                 (palette.key_fg, palette.key_bg)
             };
             let fill = Color32::from_rgb(bg.0, bg.1, bg.2);
-            let stroke = visuals.widgets.inactive.bg_stroke;
             let frame = Frame::new()
                 .fill(fill)
                 .stroke(stroke)
@@ -461,7 +460,7 @@ impl Hud {
     fn measure_token_boxes(&self, ctx: &Context, chord: &Chord) -> (f32, f32) {
         let tokens = self.tokens_for_chord(chord);
         let key_font = self.key_font_id();
-        let (tokens_text_w, token_text_h, plus_w) = ctx.fonts_mut(|f| {
+        let (tokens_text_w, token_text_h) = ctx.fonts_mut(|f| {
             let plus_w = f
                 .layout_no_wrap("+".to_owned(), key_font.clone(), Color32::WHITE)
                 .size()
@@ -476,9 +475,8 @@ impl Hud {
                     w += plus_w + 2.0 * KEY_PLUS_GAP;
                 }
             }
-            (w, h, plus_w)
+            (w, h)
         });
-        let _ = plus_w; // computed inline, not cached
         let boxes_w = tokens_text_w + (tokens.len() as f32) * (2.0 * self.cfg.key_pad_x);
         let boxes_h = token_text_h + 2.0 * self.cfg.key_pad_y;
         (boxes_w, boxes_h)
@@ -535,43 +533,8 @@ impl Hud {
         vec2(total_w, total_h)
     }
 
-    /// Desired HUD window size including padding and minimums.
-    fn desired_size(&self, ctx: &Context) -> Vec2 {
-        if matches!(self.cfg.mode, Mode::Mini) {
-            // Compact size based only on the active breadcrumb title.
-            if let Some(title) = self.breadcrumbs.last().filter(|s| !s.trim().is_empty()) {
-                let (w, h) = ctx.fonts_mut(|f| {
-                    let g = f.layout_no_wrap(title.clone(), self.title_font_id(), Color32::WHITE);
-                    (g.size().x, g.size().y)
-                });
-                return vec2(w + 2.0 * HUD_PADDING_X, h + 2.0 * HUD_PADDING_Y);
-            }
-        }
-        let content = self.measure_content_size(ctx);
-        let mut w = content.x + 2.0 * HUD_PADDING_X;
-        let mut h = content.y + 2.0 * HUD_PADDING_Y;
-
-        // Clamp to minimums only in full HUD mode
-        if matches!(self.cfg.mode, Mode::Hud) {
-            if w < HUD_MIN_WIDTH {
-                w = HUD_MIN_WIDTH;
-            }
-            if h < HUD_MIN_HEIGHT {
-                h = HUD_MIN_HEIGHT;
-            }
-        }
-        vec2(w, h)
-    }
-
     /// Build the data needed for one HUD render pass.
     fn view_model(&self, ctx: &Context) -> HudViewModel {
-        let size = self.desired_size(ctx);
-        let geometry = self.viewport.display().active_bounds().anchored_geometry(
-            self.cfg.pos,
-            size,
-            12.0,
-            self.cfg.offset,
-        );
         let mini_title = matches!(self.cfg.mode, Mode::Mini)
             .then(|| {
                 self.breadcrumbs
@@ -580,11 +543,36 @@ impl Hud {
                     .cloned()
             })
             .flatten();
-        let content_size = if matches!(self.cfg.mode, Mode::Hud) {
-            self.measure_content_size(ctx)
+
+        let (size, content_size) = if let Some(title) = mini_title.as_deref() {
+            let (w, h) = ctx.fonts_mut(|f| {
+                let g = f.layout_no_wrap(title.to_string(), self.title_font_id(), Color32::WHITE);
+                (g.size().x, g.size().y)
+            });
+            (
+                vec2(w + 2.0 * HUD_PADDING_X, h + 2.0 * HUD_PADDING_Y),
+                Vec2::ZERO,
+            )
         } else {
-            Vec2::ZERO
+            let content = self.measure_content_size(ctx);
+            let mut w = content.x + 2.0 * HUD_PADDING_X;
+            let mut h = content.y + 2.0 * HUD_PADDING_Y;
+            let content_size = if matches!(self.cfg.mode, Mode::Hud) {
+                w = w.max(HUD_MIN_WIDTH);
+                h = h.max(HUD_MIN_HEIGHT);
+                content
+            } else {
+                Vec2::ZERO
+            };
+            (vec2(w, h), content_size)
         };
+
+        let geometry = self.viewport.display().active_bounds().anchored_geometry(
+            self.cfg.pos,
+            size,
+            12.0,
+            self.cfg.offset,
+        );
         HudViewModel {
             geometry,
             mini_title,
@@ -638,14 +626,12 @@ impl Hud {
             });
         });
 
-        if !self.window_configured && frame_by_title("Hotki HUD").is_some() {
-            if let Err(e) = apply_transparent_rounded("Hotki HUD", self.cfg.radius as f64) {
-                tracing::error!("{}", e);
+        if !self.window_configured {
+            match configure_overlay_window("Hotki HUD", self.cfg.radius as f64, true) {
+                Ok(true) => self.window_configured = true,
+                Ok(false) => {}
+                Err(e) => tracing::error!("{}", e),
             }
-            if let Err(e) = set_on_all_spaces("Hotki HUD") {
-                tracing::error!("{}", e);
-            }
-            self.window_configured = true;
         }
 
         // Update last-known state after issuing commands
@@ -742,8 +728,6 @@ impl Hud {
             self.render_full_hud_rows(ui, avail, now);
         });
     }
-
-    // (hide method is defined alongside state setters)
 }
 
 /// Record row metadata without changing the visible row layout.

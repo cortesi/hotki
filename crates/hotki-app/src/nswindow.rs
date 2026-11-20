@@ -34,55 +34,50 @@ pub type Result<T> = StdResult<T, Error>;
 /// Return true if the window title matches the provided string.
 fn window_title_matches(window: &NSWindow, title_match: &str) -> bool {
     let title = window.title();
-    autoreleasepool(|pool| unsafe { title.to_str(pool) == title_match })
+    autoreleasepool(|pool| {
+        // SAFETY: `title` is a retained `NSString` alive for the duration of
+        // this autorelease pool, and the borrowed `&str` does not escape it.
+        unsafe { title.to_str(pool) == title_match }
+    })
 }
 
-/// Apply full transparency and rounded corners to the window matching
-/// `title_match`.
-pub fn apply_transparent_rounded(title_match: &str, radius: f64) -> Result<()> {
+/// Configure transparency, rounded corners, and optional all-spaces behavior
+/// for every window matching `title_match`.
+///
+/// Returns `Ok(true)` if at least one matching window was found and configured.
+pub fn configure_overlay_window(title_match: &str, radius: f64, all_spaces: bool) -> Result<bool> {
     let Some(mtm) = MainThreadMarker::new() else {
         return Err(Error::MainThread);
     };
     let app = NSApplication::sharedApplication(mtm);
     let windows = app.windows();
+    let mut configured = false;
     for w in windows.iter() {
         let window = &*w;
-        if window_title_matches(window, title_match) {
-            window.setOpaque(false);
-            window.setHasShadow(false);
-            let clear = NSColor::clearColor();
-            window.setBackgroundColor(Some(&clear));
-            if let Some(view) = window.contentView() {
-                view.setWantsLayer(true);
-                let layer_opt = view.layer();
-                if let Some(layer) = layer_opt {
-                    layer.setMasksToBounds(true);
-                    layer.setCornerRadius(radius);
-                }
-            }
-            let current_alpha = window.alphaValue();
-            if (current_alpha - 1.0).abs() > 0.0001 {
-                window.setAlphaValue(1.0);
+        if !window_title_matches(window, title_match) {
+            continue;
+        }
+        window.setOpaque(false);
+        window.setHasShadow(false);
+        let clear = NSColor::clearColor();
+        window.setBackgroundColor(Some(&clear));
+        if let Some(view) = window.contentView() {
+            view.setWantsLayer(true);
+            if let Some(layer) = view.layer() {
+                layer.setMasksToBounds(true);
+                layer.setCornerRadius(radius);
             }
         }
-    }
-    Ok(())
-}
-
-/// Mark a window (by title) to appear on all Spaces/desktops.
-pub fn set_on_all_spaces(title_match: &str) -> Result<()> {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return Err(Error::MainThread);
-    };
-    let app = NSApplication::sharedApplication(mtm);
-    let windows = app.windows();
-    for w in windows.iter() {
-        let window = &*w;
-        if window_title_matches(window, title_match) {
+        let current_alpha = window.alphaValue();
+        if (current_alpha - 1.0).abs() > 0.0001 {
+            window.setAlphaValue(1.0);
+        }
+        if all_spaces {
             window.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces);
         }
+        configured = true;
     }
-    Ok(())
+    Ok(configured)
 }
 
 /// Return the frame `(x, y, w, h)` for the window matching `title_match`.
