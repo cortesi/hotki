@@ -49,6 +49,8 @@ pub fn unique_sibling(path: &Path, label: &str) -> Result<PathBuf> {
 pub fn exchange_paths(left: &Path, right: &Path) -> Result<()> {
     let left_c = path_c_string(left)?;
     let right_c = path_c_string(right)?;
+    // SAFETY: `left_c` and `right_c` are valid NUL-terminated C strings live
+    // for the duration of this syscall.
     let result = unsafe { libc::renamex_np(left_c.as_ptr(), right_c.as_ptr(), libc::RENAME_SWAP) };
     if result == 0 {
         return Ok(());

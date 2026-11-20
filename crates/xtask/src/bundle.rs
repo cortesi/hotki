@@ -6,12 +6,14 @@ use std::{
     io::{Error as IoError, ErrorKind},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::Stdio,
 };
 
 use clap::Args;
+use serde_json::Value;
 
 use crate::{
-    Error, Result,
+    Error, Result, cargo_env,
     cmd::{OutputMode, run_status},
     workspace::workspace_version,
 };
@@ -98,16 +100,6 @@ enum BuildProfile {
     Debug,
     /// Build the release binary.
     Release,
-}
-
-impl BuildProfile {
-    /// Return the Cargo target subdirectory for this profile.
-    fn target_dir(self) -> &'static str {
-        match self {
-            Self::Debug => "debug",
-            Self::Release => "release",
-        }
-    }
 }
 
 /// Flavor of Info.plist metadata to emit for the bundle.
@@ -245,22 +237,13 @@ fn build_bundle(root_dir: &Path, spec: &BundleSpec) -> Result<PathBuf> {
         version
     );
 
-    build_bundle_binaries(root_dir, spec)?;
-
-    let app_bin_path = root_dir
-        .join("target")
-        .join(spec.build_profile.target_dir())
-        .join(APP_BIN_NAME);
+    let (app_bin_path, cli_bin_path) = build_bundle_binaries(root_dir, spec)?;
     if !app_bin_path.is_file() {
         return Err(Error::Io {
             path: app_bin_path,
             source: io_not_found("app binary missing after cargo build"),
         });
     }
-    let cli_bin_path = root_dir
-        .join("target")
-        .join(spec.build_profile.target_dir())
-        .join(CLI_BIN_NAME);
     if !cli_bin_path.is_file() {
         return Err(Error::Io {
             path: cli_bin_path,
@@ -308,46 +291,87 @@ fn build_bundle(root_dir: &Path, spec: &BundleSpec) -> Result<PathBuf> {
 }
 
 /// Build the app and CLI executables that will be embedded in the bundle.
-fn build_bundle_binaries(root_dir: &Path, spec: &BundleSpec) -> Result<()> {
-    build_package_binary(
+fn build_bundle_binaries(root_dir: &Path, spec: &BundleSpec) -> Result<(PathBuf, PathBuf)> {
+    let app_bin = build_package_binary(
         root_dir,
         spec.build_profile,
         "hotki-app",
         APP_BIN_NAME,
         &spec.features,
     )?;
-    build_package_binary(root_dir, spec.build_profile, "hotki", CLI_BIN_NAME, &[])
+    let cli_bin = build_package_binary(root_dir, spec.build_profile, "hotki", CLI_BIN_NAME, &[])?;
+    Ok((app_bin, cli_bin))
 }
 
-/// Build one Cargo package binary for the selected bundle profile.
+/// Build one Cargo package binary for the selected bundle profile and return
+/// the executable path emitted in Cargo's `compiler-artifact` JSON stream.
 fn build_package_binary(
     root_dir: &Path,
     build_profile: BuildProfile,
     package: &str,
     bin_target: &str,
     features: &[String],
-) -> Result<()> {
-    let mut cargo_args = vec![
-        "build".to_string(),
-        "--locked".to_string(),
-        "-p".to_string(),
-        package.to_string(),
-        "--bin".to_string(),
-        bin_target.to_string(),
-    ];
+) -> Result<PathBuf> {
+    let mut command = cargo_env::command("cargo");
+    command
+        .args([
+            "build",
+            "--locked",
+            "--message-format=json-render-diagnostics",
+            "-p",
+            package,
+            "--bin",
+            bin_target,
+        ])
+        .current_dir(root_dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
     if matches!(build_profile, BuildProfile::Release) {
-        cargo_args.push("--release".to_string());
+        command.arg("--release");
     }
     if !features.is_empty() {
-        cargo_args.push("--features".to_string());
-        cargo_args.push(features.join(","));
+        command.arg("--features").arg(features.join(","));
     }
-    run_status(
-        root_dir,
-        "cargo",
-        cargo_args.iter().map(String::as_str),
-        OutputMode::Streaming,
-    )
+    let output = command.output().map_err(|source| Error::CommandStart {
+        program: "cargo".to_string(),
+        source,
+    })?;
+    if !output.status.success() {
+        return Err(Error::CommandFailed {
+            program: "cargo".to_string(),
+            status: output.status,
+        });
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_artifact_executable(&stdout, bin_target).ok_or_else(|| Error::Io {
+        path: PathBuf::from(bin_target),
+        source: io_not_found("cargo build did not emit an executable compiler-artifact"),
+    })
+}
+
+/// Extract the built binary path for `bin_target` from Cargo JSON messages.
+fn parse_artifact_executable(stdout: &str, bin_target: &str) -> Option<PathBuf> {
+    stdout.lines().rev().find_map(|line| {
+        let message = serde_json::from_str::<Value>(line).ok()?;
+        if message.get("reason").and_then(Value::as_str) != Some("compiler-artifact") {
+            return None;
+        }
+        let target = message.get("target")?;
+        if target.get("name").and_then(Value::as_str) != Some(bin_target) {
+            return None;
+        }
+        let is_bin = target
+            .get("kind")
+            .and_then(Value::as_array)
+            .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"));
+        if !is_bin {
+            return None;
+        }
+        message
+            .get("executable")
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+    })
 }
 
 /// Copy a built executable into the bundle and ensure it is executable.
@@ -616,4 +640,27 @@ fn sips_args(size: &str, icon_src: &Path, out_path: &Path) -> [OsString; 6] {
         OsString::from("--out"),
         out_path.as_os_str().to_os_string(),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_artifact_executable_selects_matching_bin_target() {
+        let stream = concat!(
+            r#"{"reason":"compiler-artifact","target":{"kind":["lib"],"name":"hotki-app"},"executable":null}"#,
+            "\n",
+            r#"{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"hotki-app"},"executable":"/custom/target/release/hotki-app"}"#,
+            "\n",
+            r#"{"reason":"build-finished","success":true}"#,
+            "\n",
+        );
+
+        assert_eq!(
+            parse_artifact_executable(stream, "hotki-app"),
+            Some(PathBuf::from("/custom/target/release/hotki-app"))
+        );
+        assert_eq!(parse_artifact_executable(stream, "hotki"), None);
+    }
 }
