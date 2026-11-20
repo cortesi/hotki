@@ -1,5 +1,5 @@
 use std::{
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -15,7 +15,8 @@ pub use server::IPCServer;
 #[derive(Debug)]
 pub struct IdleTimerState {
     timeout_secs: u64,
-    armed: AtomicBool,
+    /// Wall-clock deadline in milliseconds since Unix epoch; `0` means
+    /// disarmed.
     deadline_ms: AtomicU64,
 }
 
@@ -24,36 +25,28 @@ impl IdleTimerState {
     pub(crate) fn new(timeout_secs: u64) -> Self {
         Self {
             timeout_secs,
-            armed: AtomicBool::new(false),
             deadline_ms: AtomicU64::new(0),
         }
     }
 
     /// Return a snapshot of the current idle timer state.
     pub(crate) fn snapshot(&self) -> IdleTimerSnapshot {
-        let armed = self.armed.load(Ordering::SeqCst);
         let raw_deadline = self.deadline_ms.load(Ordering::SeqCst);
         IdleTimerSnapshot {
             timeout_secs: self.timeout_secs,
-            armed,
-            deadline_ms: if armed && raw_deadline > 0 {
-                Some(raw_deadline)
-            } else {
-                None
-            },
+            armed: raw_deadline > 0,
+            deadline_ms: (raw_deadline > 0).then_some(raw_deadline),
         }
     }
 
     /// Mark the idle timer as armed with the supplied deadline.
     pub(crate) fn arm(&self, deadline: Instant) {
-        let encoded = encode_deadline(deadline);
+        let encoded = encode_deadline(deadline).max(1);
         self.deadline_ms.store(encoded, Ordering::SeqCst);
-        self.armed.store(true, Ordering::SeqCst);
     }
 
     /// Clear the idle timer state.
     pub(crate) fn disarm(&self) {
-        self.armed.store(false, Ordering::SeqCst);
         self.deadline_ms.store(0, Ordering::SeqCst);
     }
 }

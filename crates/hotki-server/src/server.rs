@@ -52,23 +52,68 @@ fn request_idle_shutdown_if_due(
     true
 }
 
+/// Advance the idle shutdown timer for one event-loop turn and return the
+/// resulting control flow.
+fn step_idle_timer(
+    idle_deadline: &mut Option<Instant>,
+    idle_timeout_secs: u64,
+    idle_state: &IdleTimerState,
+    shutdown: &ShutdownCoordinator,
+    wake: Option<WakeEvent>,
+    now: Instant,
+) -> ControlFlow {
+    match wake {
+        Some(WakeEvent::ClientConnected) => {
+            if idle_deadline.take().is_some() {
+                idle_state.disarm();
+                info!("Client reconnected, canceling idle timer");
+            }
+        }
+        Some(WakeEvent::ClientDisconnected) => {
+            if idle_deadline.is_none() {
+                let when = now + Duration::from_secs(idle_timeout_secs);
+                *idle_deadline = Some(when);
+                info!(
+                    "Client disconnected, starting {}s idle timer",
+                    idle_timeout_secs
+                );
+                idle_state.arm(when);
+            }
+        }
+        Some(WakeEvent::Shutdown) | None => {}
+    }
+
+    let Some(when) = *idle_deadline else {
+        return ControlFlow::Wait;
+    };
+    if request_idle_shutdown_if_due(shutdown, when, now) {
+        info!(
+            "Idle timeout reached ({}s since client disconnect), shutting down",
+            idle_timeout_secs
+        );
+        ControlFlow::Exit
+    } else {
+        ControlFlow::WaitUntil(when)
+    }
+}
+
 /// Wait for the parent process to exit while observing cooperative shutdown.
 fn watch_parent_with_kqueue(
     pid: libc::pid_t,
     shutdown: &ShutdownCoordinator,
 ) -> ParentWatchOutcome {
-    // SAFETY: `kqueue` takes no arguments and returns a new owned file descriptor
-    // on success.
+    // SAFETY: `kqueue` takes no arguments and returns a new owned file
+    // descriptor on success.
     let descriptor = unsafe { libc::kqueue() };
     if descriptor < 0 {
         return ParentWatchOutcome::KqueueUnavailable;
     }
-    // SAFETY: `descriptor` was just returned by `kqueue` and ownership has not been
-    // transferred.
+    // SAFETY: `descriptor` was just returned by `kqueue` and ownership has not
+    // been transferred.
     let kqueue = unsafe { OwnedFd::from_raw_fd(descriptor) };
 
-    // SAFETY: `kevent` is a plain C data structure for which all-zero is a valid
-    // baseline.
+    // SAFETY: `kevent` is a plain C data structure for which all-zero is a
+    // valid baseline.
     let mut registration = unsafe { mem::zeroed::<libc::kevent>() };
     registration.ident = pid as usize;
     registration.filter = libc::EVFILT_PROC;
@@ -102,12 +147,13 @@ fn watch_parent_with_kqueue(
             tv_sec: PARENT_WATCH_SHUTDOWN_INTERVAL.as_secs() as libc::time_t,
             tv_nsec: PARENT_WATCH_SHUTDOWN_INTERVAL.subsec_nanos() as libc::c_long,
         };
-        // SAFETY: `event` is initialized storage for one result, `timeout` lives for
-        // the call, and `kqueue` remains open for the duration of the wait.
+        // SAFETY: `event` is initialized storage for one result, `timeout`
+        // lives for the call, and `kqueue` remains open for the duration of the
+        // wait.
         let mut event = unsafe { mem::zeroed::<libc::kevent>() };
-        // SAFETY: all pointers reference initialized storage with the counts supplied,
-        // and the changelist is null because the process filter was registered
-        // above.
+        // SAFETY: all pointers reference initialized storage with the counts
+        // supplied, and the changelist is null because the process filter was
+        // registered above.
         let result = unsafe {
             libc::kevent(
                 kqueue.as_raw_fd(),
@@ -130,8 +176,8 @@ fn watch_parent_with_kqueue(
 
 /// Return whether `pid` still names a process visible to this user.
 fn process_is_alive(pid: libc::pid_t) -> bool {
-    // SAFETY: signal zero performs a process-existence query without delivering a
-    // signal.
+    // SAFETY: signal zero performs a process-existence query without delivering
+    // a signal.
     let result = unsafe { libc::kill(pid, 0) };
     result == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
@@ -299,7 +345,8 @@ impl Server {
             parent_watcher_thread = Some(spawn_parent_watcher(ppid, shutdown.clone()));
         }
 
-        // NSWorkspace observer installation is triggered post-handshake via UserEvent
+        // NSWorkspace observer installation is triggered post-handshake via
+        // UserEvent
 
         // Run the event loop on the main thread without periodic polling; we
         // exclusively use user events (via EventLoopProxy) and explicit
@@ -309,7 +356,6 @@ impl Server {
         // Track an idle shutdown deadline once the client disconnects.
         // None means no disconnect or timer canceled by activity.
         let mut idle_deadline: Option<Instant> = None;
-        let mut client_disconnected = false;
         // Keep the IPC thread handle so we can join on exit.
         let mut server_thread = Some(server_thread);
         // Ensure we only log the shutdown transition once.
@@ -343,7 +389,8 @@ impl Server {
             // Check for shutdown
             if shutdown.is_requested() {
                 if !shutdown_logged {
-                    // Log once when we first observe the transition to shutdown.
+                    // Log once when we first observe the transition to
+                    // shutdown.
                     tracing::debug!("Shutdown requested, exiting event loop");
                     shutdown_logged = true;
                 }
@@ -351,69 +398,30 @@ impl Server {
                 return;
             }
 
-            // Handle client disconnect-driven idle timeout using a monotonic clock.
-            if client_disconnected {
-                match idle_deadline {
-                    None => {
-                        // Arm the idle timer on first observation of disconnect
-                        let when = Instant::now() + Duration::from_secs(self.idle_timeout_secs);
-                        idle_deadline = Some(when);
-                        info!(
-                            "Client disconnected, starting {}s idle timer",
-                            self.idle_timeout_secs
-                        );
-                        idle_state_for_loop.arm(when);
-                        *control_flow = ControlFlow::WaitUntil(when);
-                    }
-                    Some(when) => {
-                        if request_idle_shutdown_if_due(&shutdown, when, Instant::now()) {
-                            info!(
-                                "Idle timeout reached ({}s since client disconnect), shutting down",
-                                self.idle_timeout_secs
-                            );
-                            *control_flow = ControlFlow::Exit;
-                            return;
-                        } else {
-                            // Keep sleeping until the existing deadline, unless other events
-                            // arrive.
-                            *control_flow = ControlFlow::WaitUntil(when);
-                        }
-                    }
-                }
-            } else {
-                // No disconnect or it was canceled; ensure no idle timer is pending.
-                if idle_deadline.is_some() {
-                    idle_state_for_loop.disarm();
-                }
-                idle_deadline = None;
-            }
-
-            // Process events (most are handled internally by tao/mac-hotkey)
-            match event {
-                Event::NewEvents(_) | Event::MainEventsCleared | Event::RedrawEventsCleared => {
-                    // These events fire frequently, ignore them
-                }
-                Event::UserEvent(WakeEvent::ClientConnected) => {
-                    if client_disconnected {
-                        client_disconnected = false;
-                        idle_state_for_loop.disarm();
-                        idle_deadline = None;
-                        info!("Client reconnected, canceling idle timer");
-                    }
-                }
-                Event::UserEvent(WakeEvent::ClientDisconnected) => {
-                    client_disconnected = true;
-                }
-                Event::UserEvent(WakeEvent::Shutdown) => {}
+            // Process events before checking the idle deadline so a reconnect
+            // cancels an expiring timer and a disconnect arms WaitUntil
+            // immediately.
+            let wake = match event {
+                Event::NewEvents(_) | Event::MainEventsCleared | Event::RedrawEventsCleared => None,
+                Event::UserEvent(wake) => Some(wake),
                 _ => {
-                    // Log other events at trace level for debugging
                     trace!("Event loop received: {:?}", event);
+                    None
                 }
-            }
+            };
+            *control_flow = step_idle_timer(
+                &mut idle_deadline,
+                self.idle_timeout_secs,
+                &idle_state_for_loop,
+                &shutdown,
+                wake,
+                Instant::now(),
+            );
         });
 
-        // The event loop runs forever and only exits when control flow is set to Exit
-        // This Ok(()) is technically unreachable but required by the function signature
+        // The event loop runs forever and only exits when control flow is set
+        // to Exit This Ok(()) is technically unreachable but required by the
+        // function signature
         #[allow(unreachable_code)]
         Ok(())
     }
@@ -456,6 +464,65 @@ mod tests {
         ));
         assert!(!shutdown.is_requested());
         assert!(request_idle_shutdown_if_due(&shutdown, now, now));
+        assert!(shutdown.is_requested());
+    }
+
+    #[test]
+    fn idle_timer_arms_on_disconnect_and_cancels_on_reconnect_at_deadline() {
+        let shutdown = ShutdownCoordinator::new();
+        let idle_state = IdleTimerState::new(5);
+        let mut deadline = None;
+        let t0 = Instant::now();
+
+        let flow = step_idle_timer(
+            &mut deadline,
+            5,
+            &idle_state,
+            &shutdown,
+            Some(WakeEvent::ClientDisconnected),
+            t0,
+        );
+        let expected = t0 + Duration::from_secs(5);
+        assert_eq!(deadline, Some(expected));
+        assert_eq!(flow, ControlFlow::WaitUntil(expected));
+        assert!(idle_state.snapshot().armed);
+        assert!(idle_state.snapshot().deadline_ms.is_some());
+
+        // A reconnect arriving right as the deadline elapses must cancel
+        // shutdown.
+        let flow = step_idle_timer(
+            &mut deadline,
+            5,
+            &idle_state,
+            &shutdown,
+            Some(WakeEvent::ClientConnected),
+            expected,
+        );
+        assert_eq!(deadline, None);
+        assert_eq!(flow, ControlFlow::Wait);
+        assert!(!shutdown.is_requested());
+        assert!(!idle_state.snapshot().armed);
+        assert_eq!(idle_state.snapshot().deadline_ms, None);
+
+        // Re-arm and let the deadline expire without a reconnect.
+        let t1 = expected + Duration::from_secs(1);
+        let _ = step_idle_timer(
+            &mut deadline,
+            5,
+            &idle_state,
+            &shutdown,
+            Some(WakeEvent::ClientDisconnected),
+            t1,
+        );
+        let flow = step_idle_timer(
+            &mut deadline,
+            5,
+            &idle_state,
+            &shutdown,
+            None,
+            t1 + Duration::from_secs(5),
+        );
+        assert_eq!(flow, ControlFlow::Exit);
         assert!(shutdown.is_requested());
     }
 
