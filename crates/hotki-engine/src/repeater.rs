@@ -680,10 +680,15 @@ impl Repeater {
     /// Stop any software repeats for `id`.
     pub async fn stop(&self, id: &str) {
         self.ticker.stop(id).await;
-        let state = self.process_states.lock().remove(id);
-        if let Some(state) = state
-            && state.cancel_on_release
-        {
+        let state = {
+            let mut states = self.process_states.lock();
+            if states.get(id).is_some_and(|state| state.cancel_on_release) {
+                states.remove(id)
+            } else {
+                None
+            }
+        };
+        if let Some(state) = state {
             state.stop().await;
         }
     }
@@ -1018,7 +1023,8 @@ mod tests {
         };
 
         repeater.clear_async().await;
-        // SAFETY: signal zero only probes the process group and does not affect it.
+        // SAFETY: signal zero only probes the process group and does not affect
+        // it.
         assert_eq!(unsafe { libc::kill(-(pid as i32), 0) }, -1);
         assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
     }
@@ -1048,9 +1054,51 @@ mod tests {
         };
 
         repeater.stop_repeats_async().await;
-        // SAFETY: signal zero only probes the process group and does not affect it.
+        // SAFETY: signal zero only probes the process group and does not affect
+        // it.
         assert_eq!(unsafe { libc::kill(-(pid as i32), 0) }, 0);
         repeater.clear_async().await;
+    }
+
+    #[tokio::test]
+    async fn stop_preserves_tracking_for_running_one_shot_process() {
+        let (tx, _rx) = mpsc::channel(16);
+        let notifier = crate::notification::NotificationDispatcher::new(tx);
+        let repeater = Repeater::new(notifier);
+
+        repeater.start(
+            "one-shot-release".to_string(),
+            ProcessSpec::shell(
+                "sleep 30".to_string(),
+                NotifyKind::Ignore,
+                NotifyKind::Ignore,
+            ),
+            None,
+        );
+        let state = repeater.process_state("one-shot-release", false);
+        let pid = loop {
+            let pid = state.pid.load(Ordering::SeqCst);
+            if pid != 0 {
+                break pid;
+            }
+            tokio::task::yield_now().await;
+        };
+
+        repeater.stop("one-shot-release").await;
+        assert!(
+            repeater
+                .process_states
+                .lock()
+                .contains_key("one-shot-release"),
+            "stop must keep tracking a running one-shot process for teardown"
+        );
+        // SAFETY: signal zero only probes the process group and does not affect
+        // it.
+        assert_eq!(unsafe { libc::kill(-(pid as i32), 0) }, 0);
+        repeater.clear_async().await;
+        // SAFETY: signal zero only probes the process group and does not affect
+        // it.
+        assert_ne!(unsafe { libc::kill(-(pid as i32), 0) }, 0);
     }
 
     #[tokio::test]
@@ -1093,8 +1141,8 @@ mod tests {
             process_count2.fetch_add(1, AtomicOrdering::SeqCst);
         }));
 
-        // Use a fast command, but hold the per-id gate so the initial run overlaps
-        // the first repeat tick without relying on real time.
+        // Use a fast command, but hold the per-id gate so the initial run
+        // overlaps the first repeat tick without relying on real time.
         let process = ProcessSpec::new(
             "/usr/bin/true",
             Vec::new(),
@@ -1113,7 +1161,8 @@ mod tests {
             }),
         );
 
-        // After ~150ms the first repeat tick would have fired; ensure it was coalesced
+        // After ~150ms the first repeat tick would have fired; ensure it was
+        // coalesced
         let state = repeater.process_state("shell-coalesce", true);
         let gate_guard = state.gate.lock().await;
         tokio::task::yield_now().await; // let ticker + initial run tasks start and register timers
