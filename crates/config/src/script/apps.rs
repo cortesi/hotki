@@ -28,7 +28,7 @@ struct ApplicationInfo {
 /// Build selector items for installed applications.
 pub fn application_items(scope: &Scope<'_>) -> Result<Vec<SelectorItem>, RuntimeError> {
     scan_applications()
-        .map_err(RuntimeError::external)?
+        .map_err(RuntimeError::runtime)?
         .into_iter()
         .map(|app| {
             let label = app.name.clone();

@@ -17,9 +17,8 @@ mod tests {
             handler::{execute_handler, execute_handler_with_permission, execute_selector_handler},
             render_stack,
         },
+        test_support::test_dir as create_test_dir,
     };
-
-    use crate::test_support::test_dir as create_test_dir;
 
     fn test_dir(name: &str) -> PathBuf {
         create_test_dir("script", name)
@@ -1639,8 +1638,8 @@ end
     #[test]
     fn handler_execution_reclaims_temporary_selector_tables_between_calls() {
         let source = r#"
-local function synthetic_applications()
-    local items = {}
+local function synthetic_applications(): SelectorItemList<{ path: string }>
+    local items: { SelectorItem<{ path: string }> } = {}
     local payload = string.rep("x", 2048)
     for i = 1, 768 do
         items[i] = {
@@ -1721,8 +1720,8 @@ end
     #[test]
     fn selector_provider_reclaims_temporary_tables_between_resolves() {
         let source = r#"
-local function synthetic_applications()
-    local items = {}
+local function synthetic_applications(): SelectorItemList<{ path: string }>
+    local items: { SelectorItem<{ path: string }> } = {}
     local payload = string.rep("x", 2048)
     for i = 1, 512 do
         items[i] = {
