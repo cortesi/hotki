@@ -237,7 +237,8 @@ impl ApplicationHandler for OverlayApp {
             // Ensure always-on-top using runtime API if available
             #[allow(unused_must_use)]
             {
-                // Not all platforms/versions support this; ignore if missing at runtime.
+                // Not all platforms/versions support this; ignore if missing at
+                // runtime.
                 win.set_window_level(WindowLevel::AlwaysOnTop);
             }
 
@@ -278,7 +279,8 @@ impl ApplicationHandler for OverlayApp {
 
     fn window_event(&mut self, elwt: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if let WindowEvent::CloseRequested = event {
-            // Allow closing if user insists; otherwise parent will kill us when done.
+            // Allow closing if user insists; otherwise parent will kill us when
+            // done.
             elwt.exit();
         }
     }
@@ -287,7 +289,8 @@ impl ApplicationHandler for OverlayApp {
         // Periodically poll the status file and update title if it changed
         let now = Instant::now();
 
-        // Check if we should update (either no deadline set yet, or deadline passed)
+        // Check if we should update (either no deadline set yet, or deadline
+        // passed)
         let should_update = self.next_deadline.is_none_or(|deadline| now >= deadline);
 
         if should_update {
@@ -358,8 +361,10 @@ impl ApplicationHandler for OverlayApp {
                 && let Ok(s) = fs::read_to_string(path)
             {
                 let text = s.trim();
-                if let Some(_mtm) = objc2_foundation::MainThreadMarker::new() {
-                    let display = if text.is_empty() { " " } else { text };
+                let display = if text.is_empty() { " " } else { text };
+                if display != self.last_info
+                    && let Some(_mtm) = objc2_foundation::MainThreadMarker::new()
+                {
                     let ns = NSString::from_str(display);
                     label.setStringValue(&ns);
                     self.last_info = display.to_string();
@@ -384,8 +389,8 @@ pub fn run_warn_overlay(
     status_path_arg: Option<PathBuf>,
     info_path_arg: Option<PathBuf>,
 ) -> Result<(), String> {
-    // Create winit event loop; do not explicitly activate the app to avoid stealing
-    // focus.
+    // Create winit event loop; do not explicitly activate the app to avoid
+    // stealing focus.
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let mut app = OverlayApp {
         window: None,

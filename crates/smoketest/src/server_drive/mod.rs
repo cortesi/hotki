@@ -6,4 +6,4 @@ mod rpc;
 mod types;
 
 pub use client::ServerDriver;
-pub use types::{DriverError, DriverEventRecord, DriverResult, HudSnapshot, ServerHandshake};
+pub use types::{DriverError, DriverEventRecord, DriverResult, HudSnapshot};

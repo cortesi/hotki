@@ -17,10 +17,7 @@ use std::{
     time::Duration,
 };
 
-use hotki_protocol::{
-    DisplaysSnapshot, HudState, MsgToUI, NotifyKind,
-    rpc::{RpcFailure, ServerStatusLite},
-};
+use hotki_protocol::{DisplaysSnapshot, HudState, MsgToUI, NotifyKind, rpc::RpcFailure};
 
 pub mod config {
     //! Deadline and pacing configuration shared by harness consumers.
@@ -301,13 +298,6 @@ pub mod server_drive {
         where
             F: FnMut(&MsgToUI) -> bool;
     }
-
-    /// Handshake payload captured from the server after connecting the driver.
-    #[derive(Clone, Debug)]
-    pub struct ServerHandshake {
-        /// Server status reported by the production RPC API.
-        pub status: ServerStatusLite,
-    }
 }
 
 pub mod session {
@@ -421,13 +411,15 @@ pub mod windows {
         /// Return every visible window owned by this process.
         pub fn list(self) -> crate::error::Result<Vec<WindowSnapshot>>;
 
-        /// Scope all subsequent window operations to `pid` with the given run budget.
+        /// Scope all subsequent window operations to `pid` with the given run
+        /// budget.
         pub fn new(pid: u32, budget: RunBudget) -> Self;
 
         /// Return notification-like windows owned by this process.
         pub fn notifications(self) -> crate::error::Result<Vec<WindowSnapshot>>;
 
-        /// Wait until the active session owns at least one visible notification window.
+        /// Wait until the active session owns at least one visible notification
+        /// window.
         pub fn wait_for_notifications(self) -> crate::error::Result<Vec<WindowSnapshot>>;
 
         /// Wait until a child-owned window with an exact title is visible.

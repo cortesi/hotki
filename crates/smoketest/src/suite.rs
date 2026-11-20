@@ -4,9 +4,11 @@ use std::{
     panic::{self, AssertUnwindSafe},
     path::{Path, PathBuf},
     process::exit,
-    result::Result as StdResult,
+    sync::mpsc,
+    thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
 use tracing::{debug, info};
 
 use crate::{
@@ -353,9 +355,9 @@ fn execute_case(
                 primary_error,
             }
         }
-        Err(abort) => CaseExecution {
+        Err(error) => CaseExecution {
             elapsed,
-            primary_error: Some(abort.into_error()),
+            primary_error: Some(error),
         },
     }
 }
@@ -392,37 +394,6 @@ fn report_outcome(outcome: &CaseRunOutcome, quiet: bool) {
     }
 }
 
-/// Abort reason surfaced by watchdog wrappers around case execution.
-#[derive(Debug)]
-enum WatchdogAbort {
-    /// The worker panicked while the watchdog was armed.
-    Panic {
-        /// Identifier for the task guarded by the watchdog.
-        name: String,
-        /// Message extracted from the panic payload.
-        message: String,
-    },
-}
-
-impl WatchdogAbort {
-    /// Build a panic abort from a plain string message.
-    fn panic_from_message(name: &str, message: String) -> Self {
-        Self::Panic {
-            name: name.to_string(),
-            message,
-        }
-    }
-
-    /// Translate the abort into the suite's error type.
-    fn into_error(self) -> Error {
-        match self {
-            Self::Panic { name, message } => {
-                Error::InvalidState(format!("test case {name} panicked: {message}"))
-            }
-        }
-    }
-}
-
 /// Render a human-readable message from a panic payload for diagnostics.
 fn panic_message(payload: &(dyn Any + Send + 'static)) -> String {
     if let Some(msg) = payload.downcast_ref::<&str>() {
@@ -435,25 +406,18 @@ fn panic_message(payload: &(dyn Any + Send + 'static)) -> String {
 }
 
 /// Run `f` while a watchdog terminates owned processes at the shared deadline.
-fn run_with_watchdog<F, T>(name: &str, run_budget: RunBudget, f: F) -> StdResult<T, WatchdogAbort>
+fn run_with_watchdog<F, T>(name: &str, run_budget: RunBudget, f: F) -> Result<T>
 where
     F: FnOnce() -> T,
 {
-    use std::{sync::mpsc, thread};
-
     let (cancel_tx, cancel_rx) = mpsc::channel();
     let name_owned = name.to_string();
     let watchdog = thread::spawn(move || {
-        let Some(remaining) = run_budget.remaining() else {
-            eprintln!(
-                "ERROR: smoketest run budget exhausted ({} ms) in {} — stopping owned processes",
-                run_budget.total_ms(),
-                name_owned
-            );
-            process::kill_all();
-            exit(2);
+        let expired = match run_budget.remaining() {
+            Some(remaining) => cancel_rx.recv_timeout(remaining).is_err(),
+            None => true,
         };
-        if cancel_rx.recv_timeout(remaining).is_err() {
+        if expired {
             eprintln!(
                 "ERROR: smoketest run budget exhausted ({} ms) in {} — stopping owned processes",
                 run_budget.total_ms(),
@@ -475,8 +439,12 @@ where
         // Watchdog thread panicked; treat it as best-effort cleanup.
     }
 
-    value
-        .map_err(|payload| WatchdogAbort::panic_from_message(name, panic_message(payload.as_ref())))
+    value.map_err(|payload| {
+        Error::InvalidState(format!(
+            "test case {name} panicked: {}",
+            panic_message(payload.as_ref())
+        ))
+    })
 }
 
 /// Create the root scratch directory for the current smoketest run.

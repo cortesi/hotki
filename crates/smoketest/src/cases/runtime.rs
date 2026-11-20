@@ -70,7 +70,6 @@ pub fn config_activation(ctx: &mut CaseCtx<'_>) -> Result<()> {
         if let Err(err) = session_inner.shutdown() {
             debug!(?err, "server shutdown returned an error during cleanup");
         }
-        session_inner.kill_and_wait();
         Ok(())
     })?;
 
@@ -118,7 +117,6 @@ pub fn reconnect(ctx: &mut CaseCtx<'_>) -> Result<()> {
                 "replacement server shutdown returned an error during cleanup"
             );
         }
-        session_inner.kill_and_wait();
         Ok(())
     })?;
 

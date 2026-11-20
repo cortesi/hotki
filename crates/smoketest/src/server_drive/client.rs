@@ -8,7 +8,7 @@ use tokio::runtime::{Builder, Runtime};
 use tracing::debug;
 
 use super::{
-    DriverEventRecord, DriverResult, HudSnapshot, ServerHandshake,
+    DriverEventRecord, DriverResult, HudSnapshot,
     event_cache::EventCache,
     rpc::ServerRpc,
     types::{
@@ -47,15 +47,11 @@ enum ConnectionState {
     Handshake {
         /// Active MRPC connection.
         conn: Connection,
-        /// Validated server handshake.
-        handshake: ServerHandshake,
     },
     /// Connected, handshake-validated, and event stream observed.
     EventStreamReady {
         /// Active MRPC connection.
         conn: Connection,
-        /// Validated server handshake.
-        handshake: ServerHandshake,
     },
 }
 
@@ -74,8 +70,8 @@ impl ConnectionState {
     fn conn_mut(&mut self) -> DriverResult<&mut Connection> {
         match self {
             Self::Connected { conn }
-            | Self::Handshake { conn, .. }
-            | Self::EventStreamReady { conn, .. } => Ok(conn),
+            | Self::Handshake { conn }
+            | Self::EventStreamReady { conn } => Ok(conn),
             Self::Disconnected => Err(DriverError::NotInitialized),
         }
     }
@@ -86,30 +82,28 @@ impl ConnectionState {
     }
 
     /// Promote a connected state to handshake-validated.
-    fn set_handshake(&mut self, handshake: ServerHandshake) -> DriverResult<()> {
+    fn set_handshake(&mut self) -> DriverResult<()> {
         let conn = match mem::replace(self, Self::Disconnected) {
             Self::Connected { conn }
-            | Self::Handshake { conn, .. }
-            | Self::EventStreamReady { conn, .. } => conn,
+            | Self::Handshake { conn }
+            | Self::EventStreamReady { conn } => conn,
             Self::Disconnected => return Err(DriverError::NotInitialized),
         };
-        *self = Self::Handshake { conn, handshake };
+        *self = Self::Handshake { conn };
         Ok(())
     }
 
     /// Promote a handshake-validated state after the first event arrives.
     fn mark_event_stream_ready(&mut self) -> DriverResult<()> {
-        let (conn, handshake) = match mem::replace(self, Self::Disconnected) {
-            Self::Handshake { conn, handshake } | Self::EventStreamReady { conn, handshake } => {
-                (conn, handshake)
-            }
+        let conn = match mem::replace(self, Self::Disconnected) {
+            Self::Handshake { conn } | Self::EventStreamReady { conn } => conn,
             Self::Connected { conn } => {
                 *self = Self::Connected { conn };
                 return Err(DriverError::NotInitialized);
             }
             Self::Disconnected => return Err(DriverError::NotInitialized),
         };
-        *self = Self::EventStreamReady { conn, handshake };
+        *self = Self::EventStreamReady { conn };
         Ok(())
     }
 }
@@ -155,12 +149,13 @@ impl ServerDriver {
             match self.connect_and_refresh_handshake() {
                 Ok(()) => return Ok(()),
                 Err(err) => {
-                    last_error = Some(describe_init_error(&err));
+                    let message = describe_init_error(&err);
                     debug!(
-                        error = %last_error.as_ref().unwrap(),
+                        error = %message,
                         socket = %self.socket_path,
                         "server driver initialization attempt failed"
                     );
+                    last_error = Some(message);
                     self.reset();
                 }
             }
@@ -214,7 +209,6 @@ impl ServerDriver {
             let baseline = self.events.latest_hud_event_id();
             match self.inject_key_event(&ident, InjectKind::Down, false) {
                 Ok(()) => {
-                    self.drain_events()?;
                     let current = self.events.latest_hud_event_id();
                     debug!(?baseline, ?current, "injected_key_hud_progress");
                     break;
@@ -307,13 +301,6 @@ impl ServerDriver {
                 }
             }
 
-            if self.budget.is_expired() {
-                return Err(DriverError::EventStreamTimeout {
-                    socket_path: self.socket_path.clone(),
-                    timeout_ms: self.budget.total_ms(),
-                });
-            }
-
             let Some(remaining) = self.budget.remaining() else {
                 return Err(DriverError::EventStreamTimeout {
                     socket_path: self.socket_path.clone(),
@@ -363,9 +350,8 @@ impl ServerDriver {
             let mut rpc = self.rpc()?;
             rpc.server_status()?
         };
-        let handshake = ServerHandshake { status };
-        ensure_clean_handshake(&handshake)?;
-        self.state.set_handshake(handshake)?;
+        ensure_clean_handshake(&status)?;
+        self.state.set_handshake()?;
         self.drain_events()?;
         Ok(())
     }
@@ -430,9 +416,6 @@ impl ServerDriver {
     fn wait_for_server_event(&mut self) -> DriverResult<bool> {
         if !self.drain_events()?.is_empty() {
             return Ok(true);
-        }
-        if self.budget.is_expired() {
-            return Ok(false);
         }
         let Some(remaining) = self.budget.remaining() else {
             return Ok(false);
@@ -511,10 +494,6 @@ impl ServerDriver {
             let _ = self.wait_for_server_event()?;
         }
 
-        if self.hud_contains_all(want) {
-            return Ok(());
-        }
-
         let current = self.events.latest_hud_idents();
         let rpc_view = rpc_snapshot
             .as_ref()
@@ -557,21 +536,7 @@ fn bindings_contain_all(bindings: &[String], want: &BTreeSet<String>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use hotki_protocol::rpc::ServerStatusLite;
-
     use super::*;
-
-    fn handshake() -> ServerHandshake {
-        ServerHandshake {
-            status: ServerStatusLite {
-                idle_timeout_secs: 5,
-                idle_timer_armed: false,
-                idle_deadline_ms: None,
-                clients_connected: 2,
-                input: hotki_protocol::InputHealth::default(),
-            },
-        }
-    }
 
     #[test]
     fn bindings_contain_all_canonicalizes_server_strings() {
@@ -603,7 +568,7 @@ mod tests {
         assert!(state.has_connection());
         assert!(!state.is_event_stream_ready());
 
-        state.set_handshake(handshake())?;
+        state.set_handshake()?;
         assert!(state.has_connection());
         assert!(!state.is_event_stream_ready());
 

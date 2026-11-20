@@ -150,7 +150,8 @@ pub struct OwnedWindows {
 }
 
 impl OwnedWindows {
-    /// Scope all subsequent window operations to `pid` with the given run budget.
+    /// Scope all subsequent window operations to `pid` with the given run
+    /// budget.
     pub fn new(pid: u32, budget: RunBudget) -> Self {
         Self {
             pid: pid as i32,
@@ -176,79 +177,68 @@ impl OwnedWindows {
             .find(|window| window.title == title))
     }
 
-    /// Wait until a child-owned window with an exact title is visible.
-    pub fn wait_for_title(self, title: &str) -> Result<WindowSnapshot> {
+    /// Poll `check` until it returns `Some(value)` or the run budget expires.
+    fn wait_until<T>(
+        self,
+        mut check: impl FnMut() -> Result<Option<T>>,
+        on_timeout: impl FnOnce() -> Result<Error>,
+    ) -> Result<T> {
         loop {
-            if let Some(window) = self.find_title(title)? {
-                return Ok(window);
-            }
-            if self.budget.is_expired() {
-                return Err(Error::InvalidState(format!(
-                    "pid {} did not expose window '{title}' within {} ms",
-                    self.pid,
-                    self.budget.total_ms()
-                )));
+            if let Some(value) = check()? {
+                return Ok(value);
             }
             let Some(remaining) = self.budget.remaining() else {
-                return Err(Error::InvalidState(format!(
-                    "pid {} did not expose window '{title}' within {} ms",
-                    self.pid,
-                    self.budget.total_ms()
-                )));
+                return Err(on_timeout()?);
             };
             thread::sleep(remaining.min(Duration::from_millis(30)));
         }
+    }
+
+    /// Wait until a child-owned window with an exact title is visible.
+    pub fn wait_for_title(self, title: &str) -> Result<WindowSnapshot> {
+        self.wait_until(
+            || self.find_title(title),
+            || {
+                Ok(Error::InvalidState(format!(
+                    "pid {} did not expose window '{title}' within {} ms",
+                    self.pid,
+                    self.budget.total_ms()
+                )))
+            },
+        )
     }
 
     /// Wait until no child-owned window has the exact title.
     pub fn wait_until_closed(self, title: &str) -> Result<()> {
-        loop {
-            if self.find_title(title)?.is_none() {
-                return Ok(());
-            }
-            if self.budget.is_expired() {
-                return Err(Error::InvalidState(format!(
+        self.wait_until(
+            || Ok(self.find_title(title)?.is_none().then_some(())),
+            || {
+                Ok(Error::InvalidState(format!(
                     "pid {} still exposed window '{title}' after {} ms",
                     self.pid,
                     self.budget.total_ms()
-                )));
-            }
-            let Some(remaining) = self.budget.remaining() else {
-                return Err(Error::InvalidState(format!(
-                    "pid {} still exposed window '{title}' after {} ms",
-                    self.pid,
-                    self.budget.total_ms()
-                )));
-            };
-            thread::sleep(remaining.min(Duration::from_millis(30)));
-        }
+                )))
+            },
+        )
     }
 
-    /// Wait until the active session owns at least one visible notification window.
+    /// Wait until the active session owns at least one visible notification
+    /// window.
     pub fn wait_for_notifications(self) -> Result<Vec<WindowSnapshot>> {
-        loop {
-            let windows = self.notifications()?;
-            if !windows.is_empty() {
-                return Ok(windows);
-            }
-            if self.budget.is_expired() {
+        self.wait_until(
+            || {
+                let windows = self.notifications()?;
+                Ok((!windows.is_empty()).then_some(windows))
+            },
+            || {
                 let all_windows = self.list()?;
-                return Err(Error::InvalidState(format!(
+                Ok(Error::InvalidState(format!(
                     "no notification window candidates within {} ms; hotki windows: {}",
                     self.budget.total_ms(),
                     describe_windows(&all_windows)
-                )));
-            }
-            let Some(remaining) = self.budget.remaining() else {
-                let all_windows = self.list()?;
-                return Err(Error::InvalidState(format!(
-                    "no notification window candidates within {} ms; hotki windows: {}",
-                    self.budget.total_ms(),
-                    describe_windows(&all_windows)
-                )));
-            };
-            thread::sleep(remaining.min(Duration::from_millis(30)));
-        }
+                )))
+            },
+        )
     }
 }
 

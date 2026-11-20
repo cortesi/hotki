@@ -283,7 +283,6 @@ pub fn notifications(ctx: &mut CaseCtx<'_>) -> Result<()> {
                 "server driver shutdown returned error (expected on clean exit)"
             );
         }
-        session_inner.kill_and_wait();
         Ok(())
     })?;
 
@@ -440,7 +439,6 @@ where
                 "server driver shutdown returned error (expected on clean exit)"
             );
         }
-        state_inner.session.kill_and_wait();
 
         Ok(())
     })?;
@@ -483,13 +481,10 @@ fn verify_display_alignment(state: &mut UiCaseState) -> Result<()> {
         )));
     }
 
-    let hud_windows = if let Some(windows) = state.hud_windows.clone() {
-        windows
-    } else {
-        let windows = state.session.windows().list()?;
-        state.hud_windows = Some(windows.clone());
-        windows
-    };
+    if state.hud_windows.is_none() {
+        state.hud_windows = Some(state.session.windows().list()?);
+    }
+    let hud_windows = state.hud_windows.as_deref().unwrap_or(&[]);
 
     let mut mapped: Vec<u32> = hud_windows
         .iter()

@@ -117,7 +117,7 @@ Shared ownership harness for launched Hotki app sessions.
 - Binaries: smoketest
 - Workspace dependencies: hotki-protocol, hotki-server, logging, mac-keycode
 - Workspace dependents: hotki-shots
-- Items: 80
+- Items: 79
 - Exposes: hotki-protocol
 
 ## xtask

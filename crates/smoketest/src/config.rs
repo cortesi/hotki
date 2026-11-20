@@ -39,16 +39,15 @@ impl RunBudget {
 
     /// Remaining duration, or `None` when the budget is exhausted.
     pub fn remaining(self) -> Option<Duration> {
-        self.deadline.checked_duration_since(Instant::now())
+        self.deadline
+            .checked_duration_since(Instant::now())
+            .filter(|remaining| !remaining.is_zero())
     }
 
     /// Remaining whole-millisecond allowance, rounded up to keep
     /// sub-millisecond time usable.
     pub fn remaining_ms(self) -> Option<u64> {
         let remaining = self.remaining()?;
-        if remaining.is_zero() {
-            return None;
-        }
         let millis = remaining.as_millis().try_into().unwrap_or(u64::MAX);
         Some(millis.max(1))
     }

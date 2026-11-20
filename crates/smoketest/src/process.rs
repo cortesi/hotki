@@ -36,6 +36,8 @@ fn unregister_pid(pid: i32) {
 pub fn kill_all() {
     let pids: Vec<i32> = registry().lock().iter().copied().collect();
     for pid in pids {
+        // SAFETY: Best-effort SIGKILL to a helper PID previously spawned and
+        // registered by this process.
         unsafe {
             let _ = libc::kill(pid as libc::pid_t, libc::SIGKILL);
         }
@@ -98,6 +100,8 @@ impl ManagedChild {
         let result = match rx_status.recv_timeout(remaining) {
             Ok(status) => status.map(|status| (status, false)).map_err(Error::Io),
             Err(mpsc::RecvTimeoutError::Timeout) => {
+                // SAFETY: `self.pid` is the owned child process still being
+                // awaited by the waiter thread.
                 unsafe {
                     let _ = libc::kill(self.pid as libc::pid_t, libc::SIGKILL);
                 }
@@ -128,6 +132,8 @@ impl ManagedChild {
 
 /// Force a process to exit and reap it when its owned `Child` waiter was lost.
 fn force_reap_pid(pid: i32) {
+    // SAFETY: `pid` is an owned child process spawned by this harness; `status`
+    // is a valid stack-allocated out-parameter for `waitpid`.
     unsafe {
         let _ = libc::kill(pid as libc::pid_t, libc::SIGKILL);
         let mut status = 0;

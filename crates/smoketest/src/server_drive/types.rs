@@ -43,13 +43,6 @@ pub struct HudSnapshot {
     pub idents: BTreeSet<String>,
 }
 
-/// Handshake payload captured from the server after connecting the driver.
-#[derive(Debug, Clone)]
-pub struct ServerHandshake {
-    /// Server status reported by the production RPC API.
-    pub status: ServerStatusLite,
-}
-
 /// Error variants surfaced by the smoketest server driver.
 #[derive(Debug, Error)]
 pub enum DriverError {
@@ -113,24 +106,24 @@ pub enum DriverError {
 }
 
 /// Validate invariants returned by the server before running tests.
-pub(super) fn ensure_clean_handshake(handshake: &ServerHandshake) -> DriverResult<()> {
-    if handshake.status.idle_timer_armed {
+pub(super) fn ensure_clean_handshake(status: &ServerStatusLite) -> DriverResult<()> {
+    if status.idle_timer_armed {
         return Err(DriverError::ServerFailure {
             message: format!(
                 "server idle timer armed during handshake (deadline_ms={:?})",
-                handshake.status.idle_deadline_ms
+                status.idle_deadline_ms
             ),
         });
     }
-    if handshake.status.clients_connected < 2 {
+    if status.clients_connected < 2 {
         return Err(DriverError::ServerFailure {
             message: format!(
                 "server reported {} connected client(s); expected UI plus smoketest driver",
-                handshake.status.clients_connected
+                status.clients_connected
             ),
         });
     }
-    let input = &handshake.status.input;
+    let input = &status.input;
     if input.tap_mode != hotki_protocol::TapMode::InjectionOnly
         || input.secure_input != hotki_protocol::SecureInputState::Unknown
         || input.secure_input_owner.is_some()
@@ -153,7 +146,6 @@ pub(super) fn describe_init_error(err: &DriverError) -> String {
         | DriverError::Runtime { message }
         | DriverError::ServerFailure { message } => message.clone(),
         DriverError::ServerRpcFailure { failure } => failure.message.clone(),
-        DriverError::EventStreamTimeout { .. } => err.to_string(),
         other => other.to_string(),
     }
 }
@@ -190,33 +182,21 @@ mod tests {
 
     #[test]
     fn handshake_requires_ui_and_driver_clients() {
-        let handshake = ServerHandshake {
-            status: status(1, false),
-        };
-
-        let err = ensure_clean_handshake(&handshake).unwrap_err();
+        let err = ensure_clean_handshake(&status(1, false)).unwrap_err();
 
         assert!(matches!(err, DriverError::ServerFailure { .. }));
     }
 
     #[test]
     fn handshake_rejects_armed_idle_timer() {
-        let handshake = ServerHandshake {
-            status: status(2, true),
-        };
-
-        let err = ensure_clean_handshake(&handshake).unwrap_err();
+        let err = ensure_clean_handshake(&status(2, true)).unwrap_err();
 
         assert!(matches!(err, DriverError::ServerFailure { .. }));
     }
 
     #[test]
     fn handshake_accepts_active_ui_and_driver() {
-        let handshake = ServerHandshake {
-            status: status(2, false),
-        };
-
-        ensure_clean_handshake(&handshake).unwrap();
+        ensure_clean_handshake(&status(2, false)).unwrap();
     }
 
     #[test]
