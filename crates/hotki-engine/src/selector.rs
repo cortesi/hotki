@@ -32,27 +32,9 @@ pub struct SelectorSelection {
     pub(crate) query: String,
 }
 
-/// A single match candidate stored in the matcher.
-#[derive(Clone)]
-pub struct SelectorCandidate {
-    /// Stable identity for this candidate.
-    pub(crate) id: u64,
-    /// User-facing item data.
-    pub(crate) item: SelectorItem,
-}
-
-impl fmt::Debug for SelectorCandidate {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SelectorCandidate")
-            .field("id", &self.id)
-            .field("label", &self.item.label)
-            .finish()
-    }
-}
-
 /// Wrapper around the nucleo matcher for selector items.
 pub struct SelectorMatcher {
-    nucleo: Nucleo<SelectorCandidate>,
+    nucleo: Nucleo<SelectorItem>,
     highlight_matcher: NucleoMatcher,
     last_query: String,
     indices: Vec<u32>,
@@ -72,13 +54,9 @@ impl SelectorMatcher {
         let nucleo = Nucleo::new(NucleoConfig::DEFAULT, notify, None, 1);
         let injector = nucleo.injector();
 
-        for (i, item) in items.into_iter().enumerate() {
-            let candidate = SelectorCandidate {
-                id: (i as u64) + 1,
-                item,
-            };
-            injector.push(candidate, |cand, cols| {
-                cols[0] = cand.item.label.as_str().into();
+        for item in items {
+            injector.push(item, |item, cols| {
+                cols[0] = item.label.as_str().into();
             });
         }
 
@@ -110,8 +88,8 @@ impl SelectorMatcher {
         self.nucleo.snapshot().matched_item_count()
     }
 
-    /// Return the nth matched candidate, if it exists.
-    pub(crate) fn matched_candidate(&self, index: u32) -> Option<&SelectorCandidate> {
+    /// Return the nth matched item, if it exists.
+    pub(crate) fn matched_candidate(&self, index: u32) -> Option<&SelectorItem> {
         self.nucleo
             .snapshot()
             .get_matched_item(index)
@@ -130,7 +108,7 @@ impl SelectorMatcher {
                 pattern.indices(haystack, &mut self.highlight_matcher, &mut self.indices);
             self.indices.sort_unstable();
             self.indices.dedup();
-            out.push((matched.data.item.clone(), self.indices.clone()));
+            out.push((matched.data.clone(), self.indices.clone()));
         }
         out
     }
@@ -206,9 +184,7 @@ impl SelectorState {
         }
 
         self.selected = self.selected.min(total.saturating_sub(1));
-        self.matcher
-            .matched_candidate(self.selected)
-            .map(|candidate| candidate.item.clone())
+        self.matcher.matched_candidate(self.selected).cloned()
     }
 
     /// Build a data-bearing select event for the current selection.
@@ -651,7 +627,6 @@ mod tests {
         let first = m
             .matched_candidate(0)
             .expect("at least one match")
-            .item
             .label
             .clone();
         assert_eq!(first, "Safari");
@@ -666,7 +641,6 @@ mod tests {
         let first = m
             .matched_candidate(0)
             .expect("at least one match")
-            .item
             .label
             .clone();
         assert_eq!(first, "Safari");
@@ -680,7 +654,6 @@ mod tests {
         let first = m
             .matched_candidate(0)
             .expect("at least one match")
-            .item
             .label
             .clone();
         assert_eq!(first, "Abcdef");
@@ -694,7 +667,6 @@ mod tests {
         let first = m
             .matched_candidate(0)
             .expect("at least one match")
-            .item
             .label
             .clone();
         assert_eq!(first, "Chrome");

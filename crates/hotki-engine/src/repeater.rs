@@ -535,23 +535,20 @@ impl Repeater {
         let sys_initial_ms = self.sys_initial.as_millis() as u64;
         let sys_interval_ms = self.sys_interval.as_millis() as u64;
         let default_interval = cmp::max(sys_interval_ms, REPEAT_DEFAULT_MIN_INTERVAL_MS);
+        let spec = spec.unwrap_or_default();
 
-        let (i_ms, t_ms) = if let Some(spec) = spec {
-            (
-                spec.initial_delay_ms
-                    .unwrap_or(sys_initial_ms)
-                    .clamp(REPEAT_MIN_INITIAL_DELAY_MS, REPEAT_MAX_INITIAL_DELAY_MS),
-                spec.interval_ms
-                    .unwrap_or(default_interval)
-                    .clamp(REPEAT_MIN_INTERVAL_MS, REPEAT_MAX_INTERVAL_MS),
-            )
-        } else {
-            (
-                sys_initial_ms.clamp(REPEAT_MIN_INITIAL_DELAY_MS, REPEAT_MAX_INITIAL_DELAY_MS),
-                default_interval.clamp(REPEAT_MIN_INTERVAL_MS, REPEAT_MAX_INTERVAL_MS),
-            )
-        };
-        (Duration::from_millis(i_ms), Duration::from_millis(t_ms))
+        let initial_ms = spec
+            .initial_delay_ms
+            .unwrap_or(sys_initial_ms)
+            .clamp(REPEAT_MIN_INITIAL_DELAY_MS, REPEAT_MAX_INITIAL_DELAY_MS);
+        let interval_ms = spec
+            .interval_ms
+            .unwrap_or(default_interval)
+            .clamp(REPEAT_MIN_INTERVAL_MS, REPEAT_MAX_INTERVAL_MS);
+        (
+            Duration::from_millis(initial_ms),
+            Duration::from_millis(interval_ms),
+        )
     }
 
     fn spawn_repeat_loop(

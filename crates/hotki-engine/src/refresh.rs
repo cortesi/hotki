@@ -232,13 +232,8 @@ impl Engine {
         drop(runtime_guard);
         drop(config_guard);
 
-        if bindings_changed {
-            tracing::debug!("bindings updated, clearing repeater + relay");
-            self.repeater.stop_repeats_async().await;
-            self.action_repeater.clear_async().await;
-            self.relay.release_all();
-        }
-        self.deliver_refresh_diagnostics(errors, warnings);
+        self.finish_refresh(bindings_changed, errors, warnings)
+            .await;
         Ok(())
     }
 
@@ -298,13 +293,8 @@ impl Engine {
         drop(runtime_guard);
         drop(config_guard);
 
-        if bindings_changed {
-            tracing::debug!("bindings updated, clearing repeater + relay");
-            self.repeater.stop_repeats_async().await;
-            self.action_repeater.clear_async().await;
-            self.relay.release_all();
-        }
-        self.deliver_refresh_diagnostics(errors, warnings);
+        self.finish_refresh(bindings_changed, errors, warnings)
+            .await;
 
         let elapsed = start.elapsed();
         if elapsed > Duration::from_millis(crate::BIND_UPDATE_WARN_MS) {
@@ -324,7 +314,18 @@ impl Engine {
         Ok(())
     }
 
-    fn deliver_refresh_diagnostics(&self, errors: Vec<String>, warnings: Vec<dyn_engine::Effect>) {
+    async fn finish_refresh(
+        &self,
+        bindings_changed: bool,
+        errors: Vec<String>,
+        warnings: Vec<dyn_engine::Effect>,
+    ) {
+        if bindings_changed {
+            tracing::debug!("bindings updated, clearing repeater + relay");
+            self.repeater.stop_repeats_async().await;
+            self.action_repeater.clear_async().await;
+            self.relay.release_all();
+        }
         for message in errors {
             if let Err(error) = self.notifier.send_error("Config", message) {
                 tracing::warn!(?error, "refresh_error_delivery_failed");

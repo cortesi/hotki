@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -27,9 +27,6 @@ pub struct KeyBindingManager {
     idents_by_id: HashMap<u32, String>,
     /// Guard that keeps capture-all active while present
     capture_guard: Option<CaptureGuard>,
-    /// Capture-all requested by the engine (tracked independently of the OS
-    /// guard).
-    capture_all_active: bool,
 }
 
 impl KeyBindingManager {
@@ -39,7 +36,6 @@ impl KeyBindingManager {
             bindings: HashMap::new(),
             idents_by_id: HashMap::new(),
             capture_guard: None,
-            capture_all_active: false,
         }
     }
 
@@ -53,20 +49,21 @@ impl KeyBindingManager {
             return Ok(false);
         }
 
-        let current: HashSet<String> = self.bindings.keys().cloned().collect();
-        let desired_idents: HashSet<String> = desired.keys().cloned().collect();
+        let mut added_keys = Vec::new();
         let mut replaced_keys = Vec::new();
         for (ident, chord) in &desired {
-            if self
-                .bindings
-                .get(ident)
-                .is_some_and(|binding| binding.chord != *chord)
-            {
-                replaced_keys.push(ident.clone());
+            match self.bindings.get(ident) {
+                None => added_keys.push(ident.as_str()),
+                Some(binding) if binding.chord != *chord => replaced_keys.push(ident.as_str()),
+                Some(_) => {}
             }
         }
-        let added_keys: Vec<String> = desired_idents.difference(&current).cloned().collect();
-        let removed_keys: Vec<String> = current.difference(&desired_idents).cloned().collect();
+        let removed_keys: Vec<String> = self
+            .bindings
+            .keys()
+            .filter(|ident| !desired.contains_key(*ident))
+            .cloned()
+            .collect();
 
         if !added_keys.is_empty() {
             debug!("Adding keys: {:?}", added_keys);
@@ -85,8 +82,8 @@ impl KeyBindingManager {
         );
 
         // Log all keys that will be active after this update (debug-level)
-        let mut all_keys: Vec<String> = desired.keys().cloned().collect();
-        all_keys.sort();
+        let mut all_keys: Vec<&str> = desired.keys().map(String::as_str).collect();
+        all_keys.sort_unstable();
         debug!("Keys rebound ({}): {:?}", all_keys.len(), all_keys);
 
         // Incremental update to avoid any interception gap:
@@ -95,9 +92,13 @@ impl KeyBindingManager {
         // 3) Keep existing keys as-is
 
         let mut removed = Vec::new();
-        for ident in removed_keys.iter().chain(replaced_keys.iter()) {
+        for ident in removed_keys
+            .iter()
+            .map(String::as_str)
+            .chain(replaced_keys.iter().copied())
+        {
             match self.unregister_binding(ident) {
-                Ok(Some(binding)) => removed.push((ident.clone(), binding)),
+                Ok(Some(binding)) => removed.push((ident.to_string(), binding)),
                 Ok(None) => {}
                 Err(error) => {
                     self.restore_bindings(removed);
@@ -107,7 +108,7 @@ impl KeyBindingManager {
         }
 
         for ident in added_keys.iter().chain(replaced_keys.iter()) {
-            if let Some(chord) = desired.get(ident) {
+            if let Some(chord) = desired.get(*ident) {
                 self.register_binding(ident, chord);
             }
         }
@@ -128,7 +129,6 @@ impl KeyBindingManager {
 
     /// Enable/disable capture-all mode atomically using a guard.
     pub fn set_capture_all(&mut self, active: bool) {
-        self.capture_all_active = active;
         match (active, self.capture_guard.is_some()) {
             (true, false) => {
                 self.capture_guard = Some(self.api.capture_all());
@@ -151,7 +151,7 @@ impl KeyBindingManager {
 
     #[cfg(test)]
     pub(crate) fn capture_all_active(&self) -> bool {
-        self.capture_all_active
+        self.capture_guard.is_some()
     }
 
     /// Snapshot current bindings as sorted (identifier, chord) pairs.
