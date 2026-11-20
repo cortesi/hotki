@@ -677,7 +677,7 @@ impl Hud {
     /// Record script-visible HUD state that is not otherwise represented by
     /// text widgets.
     fn render_metadata(&self, ui: &egui::Ui, model: &HudViewModel) {
-        egui::Area::new(egui::Id::new("hud.metadata"))
+        egui::Area::new(egui::Id::unique("hud.metadata"))
             .fixed_pos(Pos2::ZERO)
             .interactable(false)
             .show(ui.ctx(), |ui| {
@@ -748,7 +748,7 @@ impl Hud {
 
 /// Record row metadata without changing the visible row layout.
 fn render_row_metadata(ui: &egui::Ui, row_index: usize, row: &HudRow, pressed: bool) {
-    egui::Area::new(egui::Id::new(format!("hud.row.{row_index}.metadata")))
+    egui::Area::new(egui::Id::unique(format!("hud.row.{row_index}.metadata")))
         .fixed_pos(Pos2::ZERO)
         .interactable(false)
         .show(ui.ctx(), |ui| {

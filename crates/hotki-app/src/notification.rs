@@ -652,8 +652,8 @@ impl NotificationCenter {
 
         let bounds = self.metrics.display().active_bounds();
 
-        // Update animation and draw. Items that would fall below the bottom of the
-        // active screen are not rendered, but remain in the backlog and
+        // Update animation and draw. Items that would fall below the bottom of
+        // the active screen are not rendered, but remain in the backlog and
         // ephemeral list until they time out naturally.
         for it in &mut self.items {
             if it.advance_animation(now) {
@@ -840,7 +840,7 @@ fn render_notification_metadata(
     bounds: DisplayBounds,
 ) {
     let id = &item.dev_id;
-    let area_id = egui::Id::new(format!("{id}.metadata"));
+    let area_id = egui::Id::unique(format!("{id}.metadata"));
     egui::Area::new(area_id)
         .fixed_pos(Pos2::ZERO)
         .interactable(false)

@@ -1147,7 +1147,7 @@ pub fn render_app_anchors(
         return;
     }
     let _guard = FrameGuard::new(devmcp, ctx);
-    egui::Area::new(egui::Id::new("hotki.devtools.anchors"))
+    egui::Area::new(egui::Id::unique("hotki.devtools.anchors"))
         .fixed_pos(egui::Pos2::ZERO)
         .show(ctx, |ui| {
             readiness_anchor(ui, "app.ready", WidgetValue::Bool(true));
