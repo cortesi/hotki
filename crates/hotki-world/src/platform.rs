@@ -13,8 +13,7 @@ use core_graphics::{
         kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
     },
 };
-use objc2_app_kit::{NSRunningApplication, NSWorkspace};
-use objc2_foundation::NSString;
+use objc2_app_kit::NSWorkspace;
 use permissions::{accessibility_ok, input_monitoring_ok, screen_recording_ok};
 
 use crate::{
@@ -34,7 +33,7 @@ pub fn resolve_running_application(app_name: &str) -> ApplicationResolution {
     let applications: Vec<_> = applications
         .iter()
         .map(|application| RunningApplication {
-            name: localized_application_name(&application),
+            name: application.localizedName().map(|name| name.to_string()),
             pid: application.processIdentifier(),
             terminated: application.isTerminated(),
         })
@@ -50,15 +49,6 @@ pub fn resolve_running_application(app_name: &str) -> ApplicationResolution {
         "resolved_running_application_name"
     );
     resolve_application(&applications, app_name)
-}
-
-fn localized_application_name(application: &NSRunningApplication) -> Option<String> {
-    let name = application.localizedName()?;
-    Some(localized_name(&name))
-}
-
-fn localized_name(name: &NSString) -> String {
-    name.to_string()
 }
 
 #[derive(Clone, Debug, Default)]
@@ -122,9 +112,9 @@ fn active_window(displays: &[DisplayFrame]) -> Option<FocusSnapshot> {
 
     for raw in arr.iter() {
         let dict_ptr = *raw;
-        // SAFETY: `copy_window_info` returns an array of window dictionaries. Each
-        // element is retained by the array for the duration of this loop, and
-        // we only wrap it for reads.
+        // SAFETY: `copy_window_info` returns an array of window dictionaries.
+        // Each element is retained by the array for the duration of this loop,
+        // and we only wrap it for reads.
         let dict: CFDictionary<CFString, CFType> =
             unsafe { CFDictionary::wrap_under_get_rule(dict_ptr as _) };
         let layer = dict_value_i32(&dict, &key_layer).unwrap_or(1);
