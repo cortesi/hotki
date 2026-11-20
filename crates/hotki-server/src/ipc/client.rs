@@ -116,7 +116,8 @@ impl Connection {
 
     /// Receive the next UI/log event from the server.
     ///
-    /// Returns a `MsgToUI` value, or `None` when the event channel closes (server disconnect).
+    /// Returns a `MsgToUI` value, or `None` when the event channel closes
+    /// (server disconnect).
     pub async fn recv_event(&mut self) -> Option<MsgToUI> {
         self.event_rx.recv().await
     }

@@ -1,7 +1,8 @@
 use crate::Key;
 
-/// Central mapping between enum variants and spec strings for shorthand/non-name
-/// specs. Extend this list to cover more punctuation or shorthand.
+/// Central mapping between enum variants and spec strings for
+/// shorthand/non-name specs. Extend this list to cover more punctuation or
+/// shorthand.
 macro_rules! key_spec_map {
     ($m:ident, $arg:tt) => {
         $m! { $arg,

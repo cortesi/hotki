@@ -240,7 +240,8 @@ fn marked_luau_configs(path: &Path, source: &str) -> Result<Vec<(usize, String)>
     Ok(configs)
 }
 
-/// Entry point for validating workspace Luau definitions and configuration files.
+/// Entry point for validating workspace Luau definitions and configuration
+/// files.
 fn main() -> StdResult<(), Box<dyn StdError>> {
     let root = match env::args().nth(1) {
         Some(arg) => PathBuf::from(arg),

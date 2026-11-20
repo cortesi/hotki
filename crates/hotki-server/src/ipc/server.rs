@@ -44,9 +44,9 @@ impl IPCServer {
     pub async fn run(self) -> Result<()> {
         trace!("Starting MRPC server on socket: {}", self.socket_path);
 
-        // Ensure the parent directory exists with conservative permissions (0700).
-        // The path is controlled by our crate (default under a per-user runtime dir),
-        // but we also support explicit paths via CLI.
+        // Ensure the parent directory exists with conservative permissions
+        // (0700). The path is controlled by our crate (default under a per-user
+        // runtime dir), but we also support explicit paths via CLI.
         if let Some(parent) = Path::new(&self.socket_path).parent()
             && !parent.as_os_str().is_empty()
         {
@@ -59,17 +59,17 @@ impl IPCServer {
             }
         }
 
-        // Guard unlink of any pre-existing path to avoid removing non-socket files or
-        // sockets owned by other users. This defends against symlink tricks in
-        // world-writable directories.
+        // Guard unlink of any pre-existing path to avoid removing non-socket
+        // files or sockets owned by other users. This defends against symlink
+        // tricks in world-writable directories.
         validate_or_unlink_existing_socket(&self.socket_path)?;
 
         // Create server with our service
         let service = self.service.clone();
         let server = MrpcServer::from_fn(move || service.clone());
 
-        // Start hotkey dispatch early. The shared event pipeline starts with the
-        // lazy engine when the first client connects.
+        // Start hotkey dispatch early. The shared event pipeline starts with
+        // the lazy engine when the first client connects.
         self.service.start_hotkey_dispatcher();
 
         // Listen on Unix socket
@@ -100,7 +100,8 @@ impl IPCServer {
 
 impl Drop for IPCServer {
     fn drop(&mut self) {
-        // Best-effort cleanup: only unlink if it still points to a socket owned by us.
+        // Best-effort cleanup: only unlink if it still points to a socket owned
+        // by us.
         let _ = validate_or_unlink_existing_socket(&self.socket_path);
     }
 }

@@ -22,8 +22,6 @@
 use std::{fmt::Debug, hash::Hash, pin::Pin, sync::Arc};
 
 pub use hotki_protocol::{DisplayFrame, DisplaysSnapshot, FocusSnapshot, WorldSnapshotLite};
-use hotki_protocol::{FocusSnapshot, WorldSnapshotLite};
-use permissions::PermissionsStatus;
 pub use permissions::{PermissionState, PermissionsStatus as Capabilities};
 use serde_core::{de::Deserialize, ser::Serialize};
 use tokio::time::instant::Instant;
@@ -136,7 +134,7 @@ pub struct WorldStatus {
     /// Current polling interval in milliseconds.
     pub current_poll_ms: u64,
     /// Capability snapshot.
-    pub capabilities: PermissionsStatus,
+    pub capabilities: Capabilities,
 }
 
 /// Subscribe to world events together with the current focused snapshot, if

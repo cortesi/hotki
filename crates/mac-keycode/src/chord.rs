@@ -49,7 +49,8 @@ impl Chord {
     /// Return ordering index for modifier display sort.
     fn modifier_order(m: &Modifier) -> usize {
         match m {
-            // Canonical order: Command, Option, Control, Shift, Function, CapsLock, Right*
+            // Canonical order: Command, Option, Control, Shift, Function,
+            // CapsLock, Right*
             Modifier::Command => 0,
             Modifier::Option => 1,
             Modifier::Control => 2,

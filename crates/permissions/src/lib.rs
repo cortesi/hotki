@@ -27,8 +27,8 @@ unsafe extern "C" {
 /// Returns `true` when the process is trusted for accessibility (AX API
 /// access), and `false` otherwise.
 pub fn accessibility_ok() -> bool {
-    // SAFETY: `AXIsProcessTrusted` is a side-effect-free ApplicationServices query
-    // that takes no pointers and returns the current process trust state.
+    // SAFETY: `AXIsProcessTrusted` is a side-effect-free ApplicationServices
+    // query that takes no pointers and returns the current process trust state.
     unsafe { AXIsProcessTrusted() }
 }
 

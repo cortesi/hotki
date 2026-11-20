@@ -198,8 +198,8 @@ fn binding_from_handler<'s>(
     chord: &str,
     desc: String,
     action: Function<'s>,
-    defaults: &BindingOptionsSpec,
-    options: Option<&BindingOptionsSpec>,
+    defaults: BindingOptionsSpec,
+    options: Option<BindingOptionsSpec>,
 ) -> Result<Binding, RuntimeError> {
     let chord = parse_chord(chord)?;
     let pos = current_source_pos(scope);
@@ -220,8 +220,8 @@ fn binding_from_mode<'s>(
     chord: &str,
     title: String,
     render: Function<'s>,
-    defaults: &BindingOptionsSpec,
-    options: Option<&SubmenuOptionsSpec>,
+    defaults: BindingOptionsSpec,
+    options: Option<SubmenuOptionsSpec>,
 ) -> Result<Binding, RuntimeError> {
     let chord = parse_chord(chord)?;
     let mode = ModeRef::from_function(scope, render, Some(title.clone()))?;
@@ -234,7 +234,7 @@ fn binding_from_mode<'s>(
         flags: BindingFlags::default(),
         pos,
     };
-    let binding_opts = options.map(|opts| &opts.binding);
+    let binding_opts = options.map(|opts| opts.binding);
     apply_binding_options(&mut binding, defaults.merged_with(binding_opts));
     Ok(binding)
 }
@@ -265,8 +265,8 @@ fn mode_builder_bind<'s>(
     args.finish("menu:bind")?;
 
     let options = parse_optional::<BindingOptionsSpec>(scope, opts)?;
-    let defaults = receiver.borrow::<ModeBuilder>(scope)?.defaults.clone();
-    let binding = binding_from_handler(scope, &chord, desc, action, &defaults, options.as_ref())?;
+    let defaults = receiver.borrow::<ModeBuilder>(scope)?.defaults;
+    let binding = binding_from_handler(scope, &chord, desc, action, defaults, options)?;
     receiver
         .borrow_mut::<ModeBuilder>(scope)?
         .state
@@ -290,8 +290,8 @@ fn mode_builder_submenu<'s>(
     let opts = args.optional();
     args.finish("menu:submenu")?;
     let options = parse_optional::<SubmenuOptionsSpec>(scope, opts)?;
-    let defaults = receiver.borrow::<ModeBuilder>(scope)?.defaults.clone();
-    let binding = binding_from_mode(scope, &chord, title, render, &defaults, options.as_ref())?;
+    let defaults = receiver.borrow::<ModeBuilder>(scope)?.defaults;
+    let binding = binding_from_mode(scope, &chord, title, render, defaults, options)?;
     receiver
         .borrow_mut::<ModeBuilder>(scope)?
         .state
@@ -315,7 +315,7 @@ fn mode_builder_with<'s>(
     let builder = receiver.borrow::<ModeBuilder>(scope)?;
     let derived = ModeBuilder {
         state: Arc::clone(&builder.state),
-        defaults: builder.defaults.merged_with(Some(&defaults)),
+        defaults: builder.defaults.merged_with(Some(defaults)),
     };
     drop(builder);
 

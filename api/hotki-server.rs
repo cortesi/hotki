@@ -71,7 +71,8 @@ impl Client {
     /// Connect to the server, spawning a managed process if configured.
     ///
     /// On success, returns an active `Connection` which owns the spawned child
-    /// process (if one was spawned) so dropping the connection cleans up the child.
+    /// process (if one was spawned) so dropping the connection cleans up the
+    /// child.
     pub async fn connect(self) -> crate::Result<Connection>;
 
     /// Create a new client targeting the default per-process socket path.
@@ -130,7 +131,8 @@ impl Connection {
 
     /// Receive the next UI/log event from the server.
     ///
-    /// Returns a `MsgToUI` value, or `None` when the event channel closes (server disconnect).
+    /// Returns a `MsgToUI` value, or `None` when the event channel closes
+    /// (server disconnect).
     pub async fn recv_event(&mut self) -> Option<MsgToUI>;
 
     /// Set the config file path (server loads config from disk).

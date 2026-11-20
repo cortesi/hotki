@@ -114,10 +114,11 @@ impl LoadedConfig {
             .map_err(|error| diagnostics::config_retained_error(&self.path, &error))
     }
 
-    /// Execute one dynamic config entrypoint closure inside a managed Ruau scope.
+    /// Execute one dynamic config entrypoint closure inside a managed Ruau
+    /// scope.
     ///
-    /// Manages entry limits, borrowed callback context, script error formatting,
-    /// callback synchronization, and strict error ordering.
+    /// Manages entry limits, borrowed callback context, script error
+    /// formatting, callback synchronization, and strict error ordering.
     pub(crate) fn run_entry<T>(
         &mut self,
         f: impl for<'s> FnOnce(&Scope<'s>) -> Result<Result<T, ScriptError<'s>>, RuntimeError>,

@@ -67,7 +67,7 @@ fn sibling_style_path(config_path: &Path) -> PathBuf {
 }
 
 /// Read an optional UTF-8 file, returning `Ok(None)` when missing.
-pub(crate) fn read_optional_file(path: &Path) -> Result<Option<String>, Error> {
+pub fn read_optional_file(path: &Path) -> Result<Option<String>, Error> {
     match fs::read_to_string(path) {
         Ok(source) => Ok(Some(source)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -79,7 +79,7 @@ pub(crate) fn read_optional_file(path: &Path) -> Result<Option<String>, Error> {
 }
 
 /// Evaluate style override source and build its resolved style with provenance.
-pub(crate) fn resolve_style_source(path: &Path, source: &str) -> Result<ResolvedStyle, Error> {
+pub fn resolve_style_source(path: &Path, source: &str) -> Result<ResolvedStyle, Error> {
     let overlay = eval_style_source(source, path)?;
     let provenance_path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     Ok(ResolvedStyle {

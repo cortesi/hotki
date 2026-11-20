@@ -27,7 +27,7 @@ pub(super) struct ShellOptionsSpec {
     pub(super) err_notify: Option<NotifyKind>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Common binding options parsed from Luau tables.
 pub(super) struct BindingOptionsSpec {
@@ -41,7 +41,7 @@ pub(super) struct BindingOptionsSpec {
 
 impl BindingOptionsSpec {
     /// Overlay explicit fields on inherited binding defaults.
-    pub(super) fn merged_with(&self, explicit: Option<&Self>) -> Self {
+    pub(super) fn merged_with(self, explicit: Option<Self>) -> Self {
         Self {
             hidden: explicit.and_then(|options| options.hidden).or(self.hidden),
             global: explicit.and_then(|options| options.global).or(self.global),
@@ -50,7 +50,7 @@ impl BindingOptionsSpec {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Submenu-specific binding options parsed from Luau tables.
 pub(super) struct SubmenuOptionsSpec {

@@ -387,7 +387,8 @@ impl HotkeyService {
         let manager = self.manager.clone();
         let shutdown = self.shutdown_flag();
 
-        // Bridge: dedicated OS thread blocks on crossbeam and forwards to Tokio mpsc
+        // Bridge: dedicated OS thread blocks on crossbeam and forwards to Tokio
+        // mpsc
         let rx_cross = manager.events();
         let mut rx_ev = crate::util::bridge_crossbeam_to_tokio(rx_cross);
 
