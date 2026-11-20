@@ -15,10 +15,7 @@
 //!
 //! The layer is lightweight and no-ops when no sink is set.
 
-use std::sync::{
-    OnceLock,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use hotki_protocol::{MsgToUI, ipc::UiTx};
 use parking_lot::Mutex;
@@ -30,25 +27,20 @@ use crate::fmt;
 
 /// A global sink that, when present, forwards server logs to the connected
 /// client.
-static LOG_SINK: OnceLock<Mutex<Option<Sender<MsgToUI>>>> = OnceLock::new();
+static LOG_SINK: Mutex<Option<Sender<MsgToUI>>> = Mutex::new(None);
 
 /// Count of log events dropped due to a full UI pipeline.
-static LOG_DROPS: OnceLock<AtomicU64> = OnceLock::new();
-
-/// Access the global sink.
-fn sink() -> &'static Mutex<Option<Sender<MsgToUI>>> {
-    LOG_SINK.get_or_init(|| Mutex::new(None))
-}
+static LOG_DROPS: AtomicU64 = AtomicU64::new(0);
 
 /// Set the forwarding sink (called when a client connects).
 pub fn set_sink(tx: UiTx) {
-    let mut guard = sink().lock();
+    let mut guard = LOG_SINK.lock();
     *guard = Some(tx);
 }
 
 /// Clear the forwarding sink (called when a client disconnects).
 pub fn clear_sink() {
-    let mut guard = sink().lock();
+    let mut guard = LOG_SINK.lock();
     *guard = None;
 }
 
@@ -61,7 +53,7 @@ where
 {
     fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
         // Early-exit if there is no sink set
-        let tx_opt = { sink().lock().clone() };
+        let tx_opt = { LOG_SINK.lock().clone() };
         let Some(tx) = tx_opt else { return };
 
         let r = fmt::render_event(event);
@@ -76,10 +68,10 @@ where
                 clear_sink();
             }
             Err(TrySendError::Full(_)) => {
-                let ctr = LOG_DROPS.get_or_init(|| AtomicU64::new(0));
-                let n = ctr.fetch_add(1, Ordering::SeqCst) + 1;
+                let n = LOG_DROPS.fetch_add(1, Ordering::SeqCst) + 1;
                 if n == 1 || n.is_multiple_of(1000) {
-                    // Throttled debug to avoid log storms; still visible in diagnostic logs.
+                    // Throttled debug to avoid log storms; still visible in
+                    // diagnostic logs.
                     tracing::debug!(count = n, "ui_log_drop");
                 }
             }
