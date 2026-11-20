@@ -91,15 +91,7 @@ fn socket_runtime_dir() -> PathBuf {
 /// each UI instance uses a dedicated MRPC server socket.
 pub(crate) fn default_socket_path() -> &'static str {
     static SOCKET_PATH: OnceLock<String> = OnceLock::new();
-    SOCKET_PATH.get_or_init(|| {
-        let uid = util::current_uid();
-        let pid = id();
-        // Always use a unique socket path per process
-        socket_runtime_dir()
-            .join(format!("hotki-server-{}-{}.sock", uid, pid))
-            .to_string_lossy()
-            .to_string()
-    })
+    SOCKET_PATH.get_or_init(|| socket_path_for_pid(id()))
 }
 
 /// Compute the per‑process socket path for a specific PID (same scheme used by

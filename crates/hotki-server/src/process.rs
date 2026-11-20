@@ -18,11 +18,12 @@ const SERVER_FLAG: &str = "--server";
 const SOCKET_FLAG: &str = "--socket";
 const DISABLE_EVENT_TAP_FLAG: &str = "--disable-event-tap";
 
-pub const PARENT_PID_FLAG: &str = "--parent-pid";
-pub const LOG_FILTER_FLAG: &str = "--log-filter";
+const PARENT_PID_FLAG: &str = "--parent-pid";
+const LOG_FILTER_FLAG: &str = "--log-filter";
 
 #[inline]
 fn send_sigterm(pid: libc::pid_t) {
+    // SAFETY: `pid` is the owned child server process spawned by this instance.
     unsafe {
         libc::kill(pid, libc::SIGTERM);
     }
@@ -113,36 +114,6 @@ impl ProcessConfig {
             log_filter,
             event_tap_enabled,
         }
-    }
-
-    /// Return the executable path.
-    #[cfg(test)]
-    pub(crate) fn executable(&self) -> &PathBuf {
-        &self.executable
-    }
-
-    /// Return the socket path.
-    #[cfg(test)]
-    pub(crate) fn socket_path(&self) -> &str {
-        &self.socket_path
-    }
-
-    /// Return the parent PID.
-    #[cfg(test)]
-    pub(crate) fn parent_pid(&self) -> u32 {
-        self.parent_pid
-    }
-
-    /// Return the log filter, if set.
-    #[cfg(test)]
-    pub(crate) fn log_filter(&self) -> Option<&str> {
-        self.log_filter.as_deref()
-    }
-
-    /// Return whether the keyboard event tap is enabled.
-    #[cfg(test)]
-    pub(crate) fn event_tap_enabled(&self) -> bool {
-        self.event_tap_enabled
     }
 
     /// Build the command-line arguments in a single pass.
@@ -265,6 +236,8 @@ impl Drop for ServerProcess {
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, os::unix::fs::PermissionsExt, process};
+
     use super::*;
 
     #[test]
@@ -277,11 +250,11 @@ mod tests {
             true,
         );
 
-        assert_eq!(config.executable(), &PathBuf::from("/usr/bin/test"));
-        assert_eq!(config.socket_path(), "/tmp/test.sock");
-        assert_eq!(config.parent_pid(), 1234);
-        assert_eq!(config.log_filter(), Some("debug"));
-        assert!(config.event_tap_enabled());
+        assert_eq!(config.executable, PathBuf::from("/usr/bin/test"));
+        assert_eq!(config.socket_path, "/tmp/test.sock");
+        assert_eq!(config.parent_pid, 1234);
+        assert_eq!(config.log_filter.as_deref(), Some("debug"));
+        assert!(config.event_tap_enabled);
         assert_eq!(
             config.args(),
             vec![
@@ -315,21 +288,13 @@ mod tests {
 
     #[tokio::test]
     async fn test_server_process_lifecycle_and_stop() {
-        use std::os::unix::fs::PermissionsExt;
-
         let tmp_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp");
-        let _ = std::fs::create_dir_all(&tmp_dir);
-        let script_path = tmp_dir.join(format!("test_sleep_{}.sh", std::process::id()));
-        std::fs::write(&script_path, "#!/bin/sh\nsleep 10\n").unwrap();
-        std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = fs::create_dir_all(&tmp_dir);
+        let script_path = tmp_dir.join(format!("test_sleep_{}.sh", process::id()));
+        fs::write(&script_path, "#!/bin/sh\nsleep 10\n").unwrap();
+        fs::set_permissions(&script_path, fs::Permissions::from_mode(0o755)).unwrap();
 
-        let config = ProcessConfig::new(
-            &script_path,
-            "/tmp/test.sock",
-            std::process::id(),
-            None,
-            true,
-        );
+        let config = ProcessConfig::new(&script_path, "/tmp/test.sock", process::id(), None, true);
         let mut proc = ServerProcess::new(config);
         assert!(!proc.is_running().unwrap());
         assert_eq!(proc.try_wait().unwrap(), None);
@@ -345,26 +310,18 @@ mod tests {
         // Idempotent stop
         assert!(proc.stop().await.is_ok());
 
-        let _ = std::fs::remove_file(&script_path);
+        let _ = fs::remove_file(&script_path);
     }
 
     #[tokio::test]
     async fn test_server_process_drop_cleans_up_child() {
-        use std::os::unix::fs::PermissionsExt;
-
         let tmp_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp");
-        let _ = std::fs::create_dir_all(&tmp_dir);
-        let script_path = tmp_dir.join(format!("test_drop_{}.sh", std::process::id()));
-        std::fs::write(&script_path, "#!/bin/sh\nsleep 10\n").unwrap();
-        std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = fs::create_dir_all(&tmp_dir);
+        let script_path = tmp_dir.join(format!("test_drop_{}.sh", process::id()));
+        fs::write(&script_path, "#!/bin/sh\nsleep 10\n").unwrap();
+        fs::set_permissions(&script_path, fs::Permissions::from_mode(0o755)).unwrap();
 
-        let config = ProcessConfig::new(
-            &script_path,
-            "/tmp/test.sock",
-            std::process::id(),
-            None,
-            true,
-        );
+        let config = ProcessConfig::new(&script_path, "/tmp/test.sock", process::id(), None, true);
         let mut proc = ServerProcess::new(config);
         proc.start().await.unwrap();
         let pid = proc.child.as_ref().unwrap().id() as libc::pid_t;
@@ -375,7 +332,7 @@ mod tests {
         // Child process should be terminated by drop
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
 
-        let _ = std::fs::remove_file(&script_path);
+        let _ = fs::remove_file(&script_path);
     }
 
     #[tokio::test]

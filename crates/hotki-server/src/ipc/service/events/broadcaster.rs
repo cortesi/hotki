@@ -20,6 +20,9 @@ pub(super) async fn broadcast_event(
     }
 
     let clients_snapshot = registry.snapshot().await;
+    if clients_snapshot.is_empty() {
+        return;
+    }
     let params = match mrpc::serialize_params(&event) {
         Ok(params) => params,
         Err(err) => {

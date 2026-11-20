@@ -116,15 +116,11 @@ impl Client {
         self.spawn.as_ref()
     }
 
-    #[cfg(test)]
-    pub(crate) fn retry_policy(&self) -> RetryPolicy {
-        self.retry_policy
-    }
-
     /// Connect to the server, spawning a managed process if configured.
     ///
     /// On success, returns an active `Connection` which owns the spawned child
-    /// process (if one was spawned) so dropping the connection cleans up the child.
+    /// process (if one was spawned) so dropping the connection cleans up the
+    /// child.
     pub async fn connect(self) -> Result<Connection> {
         let mut spawned_server = None;
         if let Some(spawn) = &self.spawn {
@@ -319,7 +315,7 @@ mod tests {
 
     #[test]
     fn default_retry_policy_preserves_existing_timing_contract() {
-        let policy = Client::new_with_socket("/tmp/hotki.sock").retry_policy();
+        let policy = Client::new_with_socket("/tmp/hotki.sock").retry_policy;
 
         assert_eq!(policy.startup_poll_timeout, Duration::from_millis(1000));
         assert_eq!(policy.startup_initial_delay, Duration::from_millis(10));
