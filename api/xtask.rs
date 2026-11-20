@@ -12,7 +12,6 @@ use std::{
     fmt::{Debug, Display},
     path::PathBuf,
     process::ExitStatus,
-    string::FromUtf8Error,
 };
 
 /// Errors for `xtask`.
@@ -28,14 +27,6 @@ pub enum Error {
         path: PathBuf,
         /// The underlying error.
         source: std::io::Error,
-    },
-    /// A file that should be UTF-8 was not.
-    #[error("utf-8 error at {path}: {source}")]
-    Utf8 {
-        /// The relevant path.
-        path: PathBuf,
-        /// The underlying error.
-        source: FromUtf8Error,
     },
     /// A command could not be started.
     #[error("failed to start command {program}: {source}")]

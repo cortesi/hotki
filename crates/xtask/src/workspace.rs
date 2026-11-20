@@ -20,43 +20,48 @@ pub fn workspace_root() -> Result<PathBuf> {
 /// Extract the workspace version from `[workspace.package]` in `Cargo.toml`.
 pub fn workspace_version(root_dir: &Path) -> Result<String> {
     let manifest_path = root_dir.join("Cargo.toml");
-    let manifest_bytes = fs::read(&manifest_path).map_err(|source| Error::Io {
-        path: manifest_path.clone(),
-        source,
-    })?;
-    let manifest = String::from_utf8(manifest_bytes).map_err(|source| Error::Utf8 {
+    let manifest = fs::read_to_string(&manifest_path).map_err(|source| Error::Io {
         path: manifest_path.clone(),
         source,
     })?;
 
-    let mut in_section = false;
-    for raw_line in manifest.lines() {
-        let line = raw_line.trim();
-        if line.starts_with('[') {
-            in_section = line == "[workspace.package]";
-            continue;
-        }
-        if !in_section {
-            continue;
-        }
-        if let Some(version) = parse_toml_string_kv(line, "version") {
-            return Ok(version);
-        }
-    }
-
-    Err(Error::MissingWorkspaceVersion {
+    parse_workspace_version(&manifest).ok_or(Error::MissingWorkspaceVersion {
         path: manifest_path,
     })
 }
 
-/// Parse a simple `key = "value"` TOML line.
-fn parse_toml_string_kv(line: &str, key: &str) -> Option<String> {
-    let line = line.split('#').next()?.trim();
-    let (lhs, rhs) = line.split_once('=')?;
-    if lhs.trim() != key {
-        return None;
+/// Read `[workspace.package].version` from a workspace manifest.
+fn parse_workspace_version(manifest: &str) -> Option<String> {
+    let document: toml::Value = toml::from_str(manifest).ok()?;
+    document
+        .get("workspace")?
+        .get("package")?
+        .get("version")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_workspace_version_handles_standard_and_single_quoted_toml() {
+        let double_quoted = "[workspace.package]\nversion = \"1.2.3\" # release\n";
+        assert_eq!(
+            parse_workspace_version(double_quoted).as_deref(),
+            Some("1.2.3")
+        );
+
+        let single_quoted = "[workspace.package] # header comment\nversion = '0.9.0'\n";
+        assert_eq!(
+            parse_workspace_version(single_quoted).as_deref(),
+            Some("0.9.0")
+        );
+
+        assert_eq!(
+            parse_workspace_version("[package]\nversion = \"1.0.0\"\n"),
+            None
+        );
     }
-    let rhs = rhs.trim();
-    let rhs = rhs.strip_prefix('"')?.strip_suffix('"')?;
-    Some(rhs.to_string())
 }

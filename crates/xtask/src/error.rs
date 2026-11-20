@@ -1,6 +1,4 @@
-use std::{
-    io, path::PathBuf, process::ExitStatus, result::Result as StdResult, string::FromUtf8Error,
-};
+use std::{io, path::PathBuf, process::ExitStatus, result::Result as StdResult};
 
 use thiserror::Error;
 
@@ -21,15 +19,6 @@ pub enum Error {
         path: PathBuf,
         /// The underlying error.
         source: io::Error,
-    },
-
-    /// A file that should be UTF-8 was not.
-    #[error("utf-8 error at {path}: {source}")]
-    Utf8 {
-        /// The relevant path.
-        path: PathBuf,
-        /// The underlying error.
-        source: FromUtf8Error,
     },
 
     /// A command could not be started.
