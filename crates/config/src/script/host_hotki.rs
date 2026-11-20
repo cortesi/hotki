@@ -80,10 +80,7 @@ fn selector_items_table<'s>(
 ) -> Result<Table<'s>, RuntimeError> {
     let table = scope.create_table()?;
     for (idx, item) in items.iter().enumerate() {
-        let row = scope.create_table()?;
-        row.set(scope, "label", item.label.clone())?;
-        row.set(scope, "sublabel", item.sublabel.clone())?;
-        row.set(scope, "data", item.data.fetch(scope)?)?;
+        let row = item.to_table(scope)?;
         table.set(scope, (idx + 1) as f64, row)?;
     }
     Ok(table)

@@ -174,6 +174,15 @@ impl SelectorItem {
             data: SelectorData::default(),
         }
     }
+
+    /// Encode this selector item into a Luau `{ label, sublabel, data }` table.
+    pub(crate) fn to_table<'s>(&self, scope: &Scope<'s>) -> Result<Table<'s>, RuntimeError> {
+        let row = scope.create_table()?;
+        row.set(scope, "label", self.label.clone())?;
+        row.set(scope, "sublabel", self.sublabel.clone())?;
+        row.set(scope, "data", self.data.fetch(scope)?)?;
+        Ok(row)
+    }
 }
 
 /// Item source for a selector.

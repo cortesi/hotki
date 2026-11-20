@@ -158,8 +158,8 @@ pub(super) fn action_context_type() -> HostType {
         .getter("window", |_, this| {
             Ok(this.0.snapshot.window.clone().map(WindowContextUserData))
         })
-        .getter("hud", |_, this| Ok(this.0.hud()))
-        .getter("depth", |_, this| Ok(this.0.depth()))
+        .getter("hud", |_, this| Ok(this.0.snapshot.hud))
+        .getter("depth", |_, this| Ok(this.0.snapshot.depth))
         .method_raw("notify", action_context_notify)
         .method("stay", |_, this, (): ()| this.0.set_stay())
         .method_raw("push", action_context_push)
@@ -210,7 +210,7 @@ fn binding_from_handler<'s>(
         flags: BindingFlags::default(),
         pos,
     };
-    apply_binding_options(&mut binding, Some(defaults.merged_with(options)));
+    apply_binding_options(&mut binding, defaults.merged_with(options));
     Ok(binding)
 }
 
@@ -235,7 +235,7 @@ fn binding_from_mode<'s>(
         pos,
     };
     let binding_opts = options.map(|opts| &opts.binding);
-    apply_binding_options(&mut binding, Some(defaults.merged_with(binding_opts)));
+    apply_binding_options(&mut binding, defaults.merged_with(binding_opts));
     Ok(binding)
 }
 

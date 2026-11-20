@@ -237,10 +237,10 @@ impl SourceProvider for ConfigModuleSource {
             let read = future.await?;
             let source = read.source();
             let path = Self::source_path(&root_dir, source.display_name());
-            let bytes = source.as_bytes().to_vec();
+            let text = str::from_utf8(source.as_bytes()).ok().map(Arc::<str>::from);
             lock_unpoisoned(&state).finish_read(id, read.clone())?;
-            if let Ok(text) = String::from_utf8(bytes) {
-                lock_unpoisoned(&sources).insert(path, Arc::from(text.into_boxed_str()));
+            if let Some(text) = text {
+                lock_unpoisoned(&sources).insert(path, text);
             }
             Ok(read)
         })

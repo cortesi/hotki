@@ -57,7 +57,7 @@ pub fn load_dynamic_config_with_style(
     })?;
 
     let sources = Arc::new(Mutex::new(HashMap::new()));
-    lock_unpoisoned(&sources).insert(path.clone(), Arc::from(source.to_string().into_boxed_str()));
+    lock_unpoisoned(&sources).insert(path.clone(), Arc::from(source.as_str()));
 
     let applications = Arc::new(Mutex::new(ApplicationCache::default()));
     let callbacks = LoadedConfig::callback_registry();
@@ -73,16 +73,14 @@ pub fn load_dynamic_config_with_style(
     let options = LoadedConfig::entry_options();
     let mut script_error = None;
     let mut root = None;
-    let mut invalid_root = false;
     let run = runtime.step_root_with_context(&loaded, &mut context, &options, |scope, entry| {
         let result: Result<MultiValue<'_>, ScriptError<'_>> = scope.call_protected(entry, ())?;
         match result {
-            Ok(values) => match values.into_vec().as_slice() {
-                [ScopedValue::Function(function)] => {
+            Ok(values) => {
+                if let [ScopedValue::Function(function)] = values.into_vec().as_slice() {
                     root = Some(ModeRef::from_function(scope, *function, None)?);
                 }
-                _ => invalid_root = true,
-            },
+            }
             Err(err) => {
                 script_error = Some(diagnostics::config_script_error(
                     &path, &sources, scope, &err,
@@ -102,12 +100,6 @@ pub fn load_dynamic_config_with_style(
     unloaded?;
     if let Some(error) = script_error {
         return Err(error);
-    }
-    if invalid_root {
-        return Err(diagnostics::config_validation(
-            Some(path.clone()),
-            "config.luau must return a ModeRenderer",
-        ));
     }
     let root = root.ok_or_else(|| {
         diagnostics::config_validation(Some(path.clone()), "config.luau must return a ModeRenderer")

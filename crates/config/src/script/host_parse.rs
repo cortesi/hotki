@@ -83,11 +83,7 @@ pub(super) fn parse_chord(spec: &str) -> Result<Chord, RuntimeError> {
 }
 
 /// Apply parsed Luau binding options to a binding.
-pub(super) fn apply_binding_options(binding: &mut Binding, options: Option<BindingOptionsSpec>) {
-    let Some(options) = options else {
-        return;
-    };
-
+pub(super) fn apply_binding_options(binding: &mut Binding, options: BindingOptionsSpec) {
     binding.flags.hidden = options.hidden.unwrap_or(false);
     binding.flags.global = options.global.unwrap_or(false);
     binding.flags.stay = options.stay.unwrap_or(false);

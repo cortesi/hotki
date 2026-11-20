@@ -32,7 +32,8 @@ enum HandlerInvocation<'a> {
     },
 }
 
-/// Execute a Luau handler invocation with unified context lifecycle and error reporting.
+/// Execute a Luau handler invocation with unified context lifecycle and error
+/// reporting.
 fn execute_invocation(
     cfg: &mut LoadedConfig,
     handler: &HandlerRef,
@@ -51,10 +52,7 @@ fn execute_invocation(
         let result: Result<(), ScriptError<'_>> = match invocation {
             HandlerInvocation::Standard(_) => scope.call_protected(handler_fn, ctx_value)?,
             HandlerInvocation::Selector { item, query } => {
-                let item_table = scope.create_table()?;
-                item_table.set(scope, "label", item.label.clone())?;
-                item_table.set(scope, "sublabel", item.sublabel.clone())?;
-                item_table.set(scope, "data", item.data.fetch(scope)?)?;
+                let item_table = item.to_table(scope)?;
                 scope.call_protected(handler_fn, (ctx_value, item_table, query.to_string()))?
             }
         };

@@ -111,30 +111,29 @@ impl RawNotify {
 
     /// Convert to final Notify using the provided base as defaults
     pub fn into_notify_over(self, base: &Notify) -> Notify {
-        let defaults = base.clone();
         Notify {
-            width: self.width.unwrap_or(defaults.width),
-            pos: self.pos.unwrap_or(defaults.pos),
-            opacity: self.opacity.unwrap_or(defaults.opacity),
-            timeout: self.timeout.unwrap_or(defaults.timeout),
-            buffer: self.buffer.unwrap_or(defaults.buffer),
-            radius: self.radius.unwrap_or(defaults.radius),
+            width: self.width.unwrap_or(base.width),
+            pos: self.pos.unwrap_or(base.pos),
+            opacity: self.opacity.unwrap_or(base.opacity),
+            timeout: self.timeout.unwrap_or(base.timeout),
+            buffer: self.buffer.unwrap_or(base.buffer),
+            radius: self.radius.unwrap_or(base.radius),
             theme: crate::NotifyTheme {
                 info: self.info.map_or_else(
-                    || defaults.theme.info.clone(),
-                    |style| style.into_notify_style(defaults.theme.info.clone()),
+                    || base.theme.info.clone(),
+                    |style| style.into_notify_style(base.theme.info.clone()),
                 ),
                 warn: self.warn.map_or_else(
-                    || defaults.theme.warn.clone(),
-                    |style| style.into_notify_style(defaults.theme.warn.clone()),
+                    || base.theme.warn.clone(),
+                    |style| style.into_notify_style(base.theme.warn.clone()),
                 ),
                 error: self.error.map_or_else(
-                    || defaults.theme.error.clone(),
-                    |style| style.into_notify_style(defaults.theme.error.clone()),
+                    || base.theme.error.clone(),
+                    |style| style.into_notify_style(base.theme.error.clone()),
                 ),
                 success: self.success.map_or_else(
-                    || defaults.theme.success.clone(),
-                    |style| style.into_notify_style(defaults.theme.success.clone()),
+                    || base.theme.success.clone(),
+                    |style| style.into_notify_style(base.theme.success.clone()),
                 ),
             },
         }
@@ -330,18 +329,14 @@ pub struct RawSelector {
 impl RawSelector {
     /// Convert to final Selector using the provided base as defaults.
     pub fn into_selector_over(self, base: &Selector) -> Selector {
-        let parse_color = |s: Option<String>, fallback: (u8, u8, u8)| {
-            s.as_deref().and_then(parse_rgb).unwrap_or(fallback)
-        };
-
         Selector {
-            bg: parse_color(self.bg, base.bg),
-            input_bg: parse_color(self.input_bg, base.input_bg),
-            item_bg: parse_color(self.item_bg, base.item_bg),
-            item_selected_bg: parse_color(self.item_selected_bg, base.item_selected_bg),
-            match_fg: parse_color(self.match_fg, base.match_fg),
-            border: parse_color(self.border, base.border),
-            shadow: parse_color(self.shadow, base.shadow),
+            bg: color_or(self.bg.as_deref(), base.bg),
+            input_bg: color_or(self.input_bg.as_deref(), base.input_bg),
+            item_bg: color_or(self.item_bg.as_deref(), base.item_bg),
+            item_selected_bg: color_or(self.item_selected_bg.as_deref(), base.item_selected_bg),
+            match_fg: color_or(self.match_fg.as_deref(), base.match_fg),
+            border: color_or(self.border.as_deref(), base.border),
+            shadow: color_or(self.shadow.as_deref(), base.shadow),
         }
     }
 }
@@ -364,15 +359,14 @@ fn color_or(src: Option<&str>, default: (u8, u8, u8)) -> (u8, u8, u8) {
 impl RawHud {
     /// Convert to final Hud using the provided base as defaults
     pub fn into_hud_over(self, base: &Hud) -> Hud {
-        let defaults = base.clone();
         macro_rules! color_field {
             ($field:ident) => {
-                color_or(self.$field.as_ref().map(|s| s.as_str()), defaults.$field)
+                color_or(self.$field.as_deref(), base.$field)
             };
         }
 
-        let mode = self.mode.unwrap_or(defaults.mode);
-        let font_size = self.font_size.unwrap_or(defaults.font_size);
+        let mode = self.mode.unwrap_or(base.mode);
+        let font_size = self.font_size.unwrap_or(base.font_size);
         let title_fg = color_field!(title_fg);
         let bg = color_field!(bg);
         let key_fg = color_field!(key_fg);
@@ -383,34 +377,33 @@ impl RawHud {
 
         Hud {
             mode,
-            pos: self.pos.unwrap_or(defaults.pos),
-            offset: self.offset.unwrap_or(defaults.offset),
+            pos: self.pos.unwrap_or(base.pos),
+            offset: self.offset.unwrap_or(base.offset),
             font_size,
-            title_font_weight: self.title_font_weight.unwrap_or(defaults.title_font_weight),
-            // key_font_size and tag_font_size default to font_size if not specified
+            title_font_weight: self.title_font_weight.unwrap_or(base.title_font_weight),
+            // key_font_size and tag_font_size default to font_size if not
+            // specified
             key_font_size: self.key_font_size.unwrap_or(font_size),
-            key_font_weight: self.key_font_weight.unwrap_or(defaults.key_font_weight),
+            key_font_weight: self.key_font_weight.unwrap_or(base.key_font_weight),
             tag_font_size: self.tag_font_size.unwrap_or(font_size),
-            tag_font_weight: self.tag_font_weight.unwrap_or(defaults.tag_font_weight),
+            tag_font_weight: self.tag_font_weight.unwrap_or(base.tag_font_weight),
             title_fg,
             bg,
             key_fg,
             key_bg,
             mod_fg,
-            mod_font_weight: self.mod_font_weight.unwrap_or(defaults.mod_font_weight),
+            mod_font_weight: self.mod_font_weight.unwrap_or(base.mod_font_weight),
             mod_bg,
             tag_fg,
-            opacity: self.opacity.unwrap_or(defaults.opacity),
-            key_radius: self.key_radius.unwrap_or(defaults.key_radius),
-            key_pad_x: self.key_pad_x.unwrap_or(defaults.key_pad_x),
-            key_pad_y: self.key_pad_y.unwrap_or(defaults.key_pad_y),
-            radius: self.radius.unwrap_or(defaults.radius),
-            tag_submenu: self
-                .tag_submenu
-                .unwrap_or_else(|| defaults.tag_submenu.clone()),
+            opacity: self.opacity.unwrap_or(base.opacity),
+            key_radius: self.key_radius.unwrap_or(base.key_radius),
+            key_pad_x: self.key_pad_x.unwrap_or(base.key_pad_x),
+            key_pad_y: self.key_pad_y.unwrap_or(base.key_pad_y),
+            radius: self.radius.unwrap_or(base.radius),
+            tag_submenu: self.tag_submenu.unwrap_or_else(|| base.tag_submenu.clone()),
             pressed: self.pressed.map_or_else(
-                || defaults.pressed.clone(),
-                |pressed| pressed.into_pressed_over(&defaults.pressed),
+                || base.pressed.clone(),
+                |pressed| pressed.into_pressed_over(&base.pressed),
             ),
         }
     }

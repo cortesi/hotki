@@ -54,12 +54,11 @@ pub fn render_stack(
         }
 
         if depth + 1 < stack.len() {
-            let Some((entered_chord, entered_mode_id)) = stack[depth + 1].entered_via.clone()
-            else {
+            let Some((ref entered_chord, entered_mode_id)) = stack[depth + 1].entered_via else {
                 continue;
             };
             let entry_exists = stack[depth].rendered.iter().any(|binding| {
-                binding.chord == entered_chord
+                binding.chord == *entered_chord
                     && match &binding.kind {
                         BindingKind::Mode { mode, .. } => mode.id() == entered_mode_id,
                         _ => false,

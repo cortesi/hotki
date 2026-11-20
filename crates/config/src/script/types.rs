@@ -239,16 +239,6 @@ impl ActionCtx {
         }
     }
 
-    /// Return whether the HUD is visible.
-    pub fn hud(&self) -> bool {
-        self.snapshot.hud
-    }
-
-    /// Return the current stack depth.
-    pub fn depth(&self) -> i64 {
-        self.snapshot.depth
-    }
-
     /// Push a new effect into the handler result queue.
     pub(crate) fn push_effect(&self, effect: Effect) -> Result<(), RuntimeError> {
         let mut shared = lock_unpoisoned(&self.shared);

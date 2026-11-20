@@ -114,26 +114,6 @@ fn default_err_notify() -> NotifyKind {
     NotifyKind::Warn
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Action;
-
-    #[test]
-    fn action_serde_surface_excludes_navigation_requests() {
-        assert_eq!(
-            serde_json::from_str::<Action>(r#""reload_config""#).unwrap(),
-            Action::ReloadConfig
-        );
-
-        for removed in ["pop", "exit", "show_root", "hide_hud"] {
-            assert!(
-                serde_json::from_str::<Action>(&format!(r#""{removed}""#)).is_err(),
-                "removed navigation action {removed} still decoded"
-            );
-        }
-    }
-}
-
 impl Default for ShellModifiers {
     fn default() -> Self {
         Self {
@@ -176,6 +156,26 @@ impl ShellSpec {
         match self {
             Self::Cmd(_) => default_err_notify(),
             Self::WithMods(_, m) => m.err_notify,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Action;
+
+    #[test]
+    fn action_serde_surface_excludes_navigation_requests() {
+        assert_eq!(
+            serde_json::from_str::<Action>(r#""reload_config""#).unwrap(),
+            Action::ReloadConfig
+        );
+
+        for removed in ["pop", "exit", "show_root", "hide_hud"] {
+            assert!(
+                serde_json::from_str::<Action>(&format!(r#""{removed}""#)).is_err(),
+                "removed navigation action {removed} still decoded"
+            );
         }
     }
 }
