@@ -99,7 +99,7 @@ impl Engine {
                                 self.apply_relay(identifier, spec, run).await?
                             }
                             _ => EffectApplication {
-                                result: self.apply_action(identifier, &action, None).await?,
+                                result: self.apply_action(identifier, &action).await?,
                                 terminal: false,
                             },
                         };
@@ -236,10 +236,7 @@ impl Engine {
         &self,
         identifier: &str,
         action: &config::Action,
-        repeat: Option<dyn_engine::RepeatSpec>,
     ) -> Result<DispatchResult> {
-        self.key_tracker.set_repeat_allowed(identifier, false);
-
         match action {
             config::Action::Shell(spec) => {
                 self.start_shell_action(
@@ -247,13 +244,12 @@ impl Engine {
                     spec.command().to_string(),
                     spec.ok_notify(),
                     spec.err_notify(),
-                    repeat,
                 );
                 Ok(DispatchResult::AutoExit)
             }
             config::Action::Exec(spec) => {
                 let process = self.direct_process_spec(spec).await;
-                self.start_process_action(identifier, process, repeat);
+                self.start_process_action(identifier, process);
                 Ok(DispatchResult::AutoExit)
             }
             config::Action::Relay(spec) => Ok(self
@@ -287,24 +283,19 @@ impl Engine {
                         config::NotifyKind::Warn,
                         "Open",
                     ),
-                    repeat,
                 );
                 Ok(DispatchResult::AutoExit)
             }
             config::Action::SetVolume(level) => {
-                self.start_warn_apple_script(identifier, set_volume_script(*level), repeat);
+                self.start_warn_apple_script(identifier, set_volume_script(*level));
                 Ok(DispatchResult::AutoExit)
             }
             config::Action::ChangeVolume(delta) => {
-                self.start_warn_apple_script(
-                    identifier,
-                    change_volume_script((*delta).into()),
-                    repeat,
-                );
+                self.start_warn_apple_script(identifier, change_volume_script((*delta).into()));
                 Ok(DispatchResult::AutoExit)
             }
             config::Action::Mute(arg) => {
-                self.start_warn_apple_script(identifier, mute_script(*arg), None);
+                self.start_warn_apple_script(identifier, mute_script(*arg));
                 Ok(DispatchResult::AutoExit)
             }
         }
@@ -392,23 +383,15 @@ impl Engine {
         command: String,
         ok_notify: config::NotifyKind,
         err_notify: config::NotifyKind,
-        repeat: Option<dyn_engine::RepeatSpec>,
     ) {
         self.start_process_action(
             identifier,
             ProcessSpec::shell(command, ok_notify, err_notify),
-            repeat,
         );
     }
 
-    fn start_process_action(
-        &self,
-        identifier: &str,
-        process: ProcessSpec,
-        repeat: Option<dyn_engine::RepeatSpec>,
-    ) {
-        self.repeater
-            .start(identifier.to_string(), process, repeat_spec(repeat));
+    fn start_process_action(&self, identifier: &str, process: ProcessSpec) {
+        self.repeater.start(identifier.to_string(), process, None);
     }
 
     async fn direct_process_spec(&self, spec: &config::ExecSpec) -> ProcessSpec {
@@ -437,13 +420,8 @@ impl Engine {
         Some(base.join(path))
     }
 
-    fn start_warn_apple_script(
-        &self,
-        identifier: &str,
-        script: String,
-        repeat: Option<dyn_engine::RepeatSpec>,
-    ) {
-        self.start_process_action(identifier, apple_script_process(script), repeat);
+    fn start_warn_apple_script(&self, identifier: &str, script: String) {
+        self.start_process_action(identifier, apple_script_process(script));
     }
 
     pub(crate) async fn apply_nav_request(
@@ -623,7 +601,7 @@ mod tests {
             err_notify: NotifyKind::Warn,
         });
         engine
-            .apply_action("pwd", &action, None)
+            .apply_action("pwd", &action)
             .await
             .expect("start direct exec");
         let message = rx.recv().await.expect("pwd notification");

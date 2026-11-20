@@ -51,6 +51,7 @@ pub struct Ticker {
 
 impl Ticker {
     /// Check if a ticker is active for the given id.
+    #[cfg(test)]
     pub fn is_active(&self, id: &str) -> bool {
         self.inner.entries.lock().contains_key(id)
     }

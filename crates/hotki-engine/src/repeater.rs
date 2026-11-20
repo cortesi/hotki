@@ -672,11 +672,6 @@ impl Repeater {
         });
     }
 
-    /// Mark OS-level repeat seen for id; stop software ticker repeats
-    pub async fn note_os_repeat(&self, id: &str) {
-        self.ticker.stop(id).await;
-    }
-
     /// Stop any software repeats for `id`.
     pub async fn stop(&self, id: &str) {
         self.ticker.stop(id).await;
@@ -691,11 +686,6 @@ impl Repeater {
         if let Some(state) = state {
             state.stop().await;
         }
-    }
-
-    /// Returns true if the ticker is currently running for `id`.
-    pub fn is_ticking(&self, id: &str) -> bool {
-        self.ticker.is_active(id)
     }
 
     /// Stop held process repeats while preserving independent one-shot

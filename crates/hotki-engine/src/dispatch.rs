@@ -141,15 +141,6 @@ impl Engine {
         }
     }
 
-    async fn handle_repeat(&self, identifier: &str) {
-        if self.relay.repeat(identifier) {
-            if self.repeater.is_ticking(identifier) {
-                self.repeater.note_os_repeat(identifier).await;
-            }
-            tracing::debug!("Repeated relay for {}", identifier);
-        }
-    }
-
     /// Dispatch a hotkey event by id, handling all lookups and callback
     /// execution internally. This reduces the server's knowledge about
     /// engine internals and avoids repeated async locking.
@@ -245,28 +236,17 @@ impl Engine {
 
         match kind {
             mac_hotkey::EventKind::KeyDown => {
-                if repeat {
-                    if self.runtime.lock().await.selector.is_some() {
-                        if let Err(error) = self
-                            .handle_key_event(chord, ident, refresh_world, false)
-                            .await
-                        {
-                            warn!("Key handler failed: {}", error);
-                            return Err(error);
-                        }
+                let allow_press_feedback = if repeat {
+                    if self.runtime.lock().await.selector.is_none() {
                         return Ok(());
                     }
-                    if self.key_tracker.is_down(ident) && self.key_tracker.is_repeat_allowed(ident)
-                    {
-                        self.handle_repeat(ident).await;
-                    }
-                    return Ok(());
-                }
-
-                let initial_down = self.key_tracker.on_key_down(ident, chord);
+                    false
+                } else {
+                    self.key_tracker.on_key_down(ident, chord)
+                };
 
                 if let Err(error) = self
-                    .handle_key_event(chord, ident, refresh_world, initial_down)
+                    .handle_key_event(chord, ident, refresh_world, allow_press_feedback)
                     .await
                 {
                     warn!("Key handler failed: {}", error);

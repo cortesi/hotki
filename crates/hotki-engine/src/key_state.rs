@@ -11,8 +11,6 @@ use parking_lot::Mutex;
 struct KeyState {
     /// Chord resolved at key-down time.
     chord: Chord,
-    /// Whether OS repeat events should be acted upon.
-    repeat_allowed: bool,
     /// Whether a HUD press event entered the UI channel.
     press_notified: bool,
 }
@@ -25,7 +23,7 @@ pub struct ReleasedKeyState {
     pub(super) press_notified: bool,
 }
 
-/// Tracks key-down identity, repeat permission, and HUD notification state.
+/// Tracks key-down identity and HUD notification state.
 #[derive(Clone, Default)]
 pub struct KeyStateTracker {
     /// Per-identifier state for currently held keys.
@@ -49,7 +47,6 @@ impl KeyStateTracker {
             Entry::Vacant(entry) => {
                 entry.insert(KeyState {
                     chord: chord.clone(),
-                    repeat_allowed: false,
                     press_notified: false,
                 });
                 true
@@ -83,21 +80,6 @@ impl KeyStateTracker {
             state.press_notified = true;
         }
     }
-
-    /// Set whether OS repeat events should be acted upon for this identifier.
-    pub(super) fn set_repeat_allowed(&self, identifier: &str, allowed: bool) {
-        if let Some(state) = self.states.lock().get_mut(identifier) {
-            state.repeat_allowed = allowed;
-        }
-    }
-
-    /// Return true if repeats are allowed for this identifier.
-    pub(super) fn is_repeat_allowed(&self, identifier: &str) -> bool {
-        self.states
-            .lock()
-            .get(identifier)
-            .is_some_and(|state| state.repeat_allowed)
-    }
 }
 
 #[cfg(test)]
@@ -114,12 +96,10 @@ mod tests {
     fn duplicate_down_keeps_original_gesture_state() {
         let tracker = KeyStateTracker::new();
         assert!(tracker.on_key_down("a", &chord("a")));
-        tracker.set_repeat_allowed("a", true);
         tracker.mark_press_notified("a");
 
         assert!(!tracker.on_key_down("a", &chord("b")));
         assert_eq!(tracker.held_chord("a"), Some(chord("a")));
-        assert!(tracker.is_repeat_allowed("a"));
 
         let released = tracker.on_key_up("a").expect("released state");
         assert_eq!(released.chord, chord("a"));
