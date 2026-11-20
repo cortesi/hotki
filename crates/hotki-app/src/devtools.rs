@@ -151,6 +151,7 @@ pub fn build_devmcp(
     let idle_runtime = fixture_runtime.clone();
     let devmcp = DevMcp::new()
         .fixtures(fixture_specs())
+        .expect("hard-coded hotki fixture specs are valid")
         .on_fixture_runtime(move |call| {
             let fixture = resolve_fixture(&call.name)?;
             bridge.apply(fixture)
