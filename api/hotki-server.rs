@@ -2,7 +2,7 @@
 //
 // Package: hotki-server
 // Publish: crates.io
-// Workspace dependencies: hotki-engine, hotki-protocol, hotki-world, logging, mac-hotkey, mac-keycode, permissions
+// Workspace dependencies: hotki-engine, hotki-protocol, hotki-world, logging, mac-hotkey, permissions
 // Workspace dependents: hotki-app, hotki-app-session
 
 //! Internal hotkey server integration for Hotki.
@@ -52,12 +52,12 @@
 
 use std::fmt::{Debug, Display};
 
+pub use hotki_protocol::WorldSnapshotLite;
 use hotki_protocol::{
-    MsgToUI, WorldSnapshotLite,
+    MsgToUI,
     rpc::{HotkeyRequest, InjectKind, RpcFailure, ServerStatusLite},
 };
 use hotki_world::WorldStatus;
-pub use ipc::rpc::WorldSnapshotLite;
 use libc::pid_t;
 use serde_core::de::DeserializeOwned;
 /// A client for connecting to a hotkey server.
@@ -175,16 +175,9 @@ pub enum Error {
     /// IO-related errors
     #[error("IO error: {0}")]
     Io(std::io::Error),
-    /// Serialization/deserialization errors
-    #[error("Serialization error: {0}")]
-    Serialization(String),
 }
 
 impl From<mac_hotkey::Error> for Error {}
-
-impl From<rmp_serde::decode::Error> for Error {}
-
-impl From<rmp_serde::encode::Error> for Error {}
 
 impl From<std::io::Error> for Error {}
 

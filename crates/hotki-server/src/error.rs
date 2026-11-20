@@ -35,27 +35,10 @@ pub enum Error {
     /// IO-related errors
     #[error("IO error: {0}")]
     Io(#[from] IoError),
-
-    /// Serialization/deserialization errors
-    #[error("Serialization error: {0}")]
-    Serialization(String),
 }
 
 /// Convenience type alias for Results using our Error type
 pub type Result<T> = StdResult<T, Error>;
-
-// Implement conversions for common error types we encounter
-impl From<rmp_serde::encode::Error> for Error {
-    fn from(err: rmp_serde::encode::Error) -> Self {
-        Self::Serialization(err.to_string())
-    }
-}
-
-impl From<rmp_serde::decode::Error> for Error {
-    fn from(err: rmp_serde::decode::Error) -> Self {
-        Self::Serialization(err.to_string())
-    }
-}
 
 impl From<mac_hotkey::Error> for Error {
     fn from(err: mac_hotkey::Error) -> Self {

@@ -2627,9 +2627,7 @@ version = "0.0.1"
 dependencies = [
  "mac-keycode",
  "mrpc",
- "rmp-serde",
  "serde",
- "thiserror 2.0.19",
  "tokio",
 ]
 
@@ -2649,7 +2647,6 @@ dependencies = [
  "mrpc",
  "parking_lot",
  "permissions",
- "rmp-serde",
  "serde",
  "tao",
  "thiserror 2.0.19",

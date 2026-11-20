@@ -3,7 +3,7 @@
 // Package: mac-keycode
 // Publish: crates.io
 // Workspace dependencies: none
-// Workspace dependents: config, hotki-app, hotki-app-session, hotki-engine, hotki-protocol, hotki-server, mac-hotkey, relaykey
+// Workspace dependents: config, hotki-app, hotki-app-session, hotki-engine, hotki-protocol, hotki-server (dev), mac-hotkey, relaykey
 
 //! mac-keycode: Virtual keycodes and specs for macOS.
 //!

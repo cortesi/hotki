@@ -11,7 +11,7 @@ mac-keycode: Virtual keycodes and specs for macOS.
 
 - Publish: crates.io
 - Workspace dependencies: none
-- Workspace dependents: config, hotki-app, hotki-app-session, hotki-engine, hotki-protocol, hotki-server, mac-hotkey, relaykey
+- Workspace dependents: config, hotki-app, hotki-app-session, hotki-engine, hotki-protocol, hotki-server (dev), mac-hotkey, relaykey
 - Items: 16
 - Exposes: serde_core
 
@@ -103,10 +103,10 @@ Hotki Engine
 Internal hotkey server integration for Hotki.
 
 - Publish: crates.io
-- Workspace dependencies: hotki-engine, hotki-protocol, hotki-world, logging, mac-hotkey, mac-keycode, permissions
+- Workspace dependencies: hotki-engine, hotki-protocol, hotki-world, logging, mac-hotkey, permissions
 - Workspace dependents: hotki-app, hotki-app-session
 - Items: 33
-- Exposes: hotki-protocol, hotki-world, libc, mac-hotkey, rmp-serde, serde_core
+- Exposes: hotki-protocol, hotki-world, libc, mac-hotkey, serde_core
 
 ## hotki-app-session
 

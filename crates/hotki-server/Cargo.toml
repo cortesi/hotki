@@ -23,15 +23,14 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 tao = "0.35.0"
 libc = { workspace = true }
-rmp-serde = { workspace = true }
 mrpc = { workspace = true }
 async-trait = { workspace = true }
 crossbeam-channel = { workspace = true }
 parking_lot = { workspace = true }
-mac-keycode = { path = "../mac-keycode" }
 
 [dev-dependencies]
 hotki-world = { path = "../hotki-world", features = ["test-utils"] }
+mac-keycode = { path = "../mac-keycode" }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lib]
