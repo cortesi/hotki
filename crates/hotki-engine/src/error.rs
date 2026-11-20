@@ -1,4 +1,4 @@
-use std::{io, result::Result as StdResult};
+use std::result::Result as StdResult;
 
 use thiserror::Error;
 
@@ -15,10 +15,6 @@ pub enum Error {
     /// The UI event channel has been closed by the receiver.
     #[error("UI channel closed")]
     ChannelClosed,
-
-    /// I/O failure while performing a system operation.
-    #[error("I/O error: {0}")]
-    Io(#[from] io::Error),
 
     /// Generic error with context.
     #[error("Engine error: {0}")]

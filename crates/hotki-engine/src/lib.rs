@@ -8,7 +8,6 @@
 //!
 //! This crate is macOS-only by design. It exposes a minimal, documented API:
 //! - [`Engine`]: the primary type you construct and drive
-//! - [`RepeatSpec`]: repeat timing overrides
 //!
 //! All other modules are crate-private implementation details.
 //!
@@ -146,7 +145,6 @@ use notification::NotificationDispatcher;
 use parking_lot::Mutex;
 #[cfg(test)]
 pub(crate) use repeater::OnRelayRepeat;
-pub use repeater::RepeatSpec;
 use repeater::Repeater;
 use ticker::Ticker;
 use tokio::task::JoinHandle;

@@ -95,7 +95,7 @@ Hotki Engine
 - Publish: crates.io
 - Workspace dependencies: config, hotki-protocol, hotki-world, mac-hotkey, mac-keycode, relaykey
 - Workspace dependents: hotki-server
-- Items: 13
+- Items: 12
 - Exposes: hotki-protocol, hotki-world, mac-hotkey, mac-keycode, tokio
 
 ## hotki-server

@@ -15,7 +15,6 @@
 //!
 //! This crate is macOS-only by design. It exposes a minimal, documented API:
 //! - [`Engine`]: the primary type you construct and drive
-//! - [`RepeatSpec`]: repeat timing overrides
 //!
 //! All other modules are crate-private implementation details.
 //!
@@ -138,26 +137,12 @@ pub enum Error {
     /// The UI event channel has been closed by the receiver.
     #[error("UI channel closed")]
     ChannelClosed,
-    /// I/O failure while performing a system operation.
-    #[error("I/O error: {0}")]
-    Io(std::io::Error),
     /// Generic error with context.
     #[error("Engine error: {0}")]
     Msg(String),
 }
 
 impl From<mac_hotkey::Error> for Error {}
-
-impl From<std::io::Error> for Error {}
-
-/// Optional repeat configuration overrides
-#[derive(Clone, Copy, Debug, Default)]
-pub struct RepeatSpec {
-    /// Optional initial delay before the first repeat (milliseconds).
-    pub initial_delay_ms: Option<u64>,
-    /// Optional interval between repeats (milliseconds).
-    pub interval_ms: Option<u64>,
-}
 
 /// Convenient result type for the engine crate.
 pub type Result<T> = Result<T, Error>;
