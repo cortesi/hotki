@@ -393,7 +393,9 @@ pub struct ModeFrame {
     pub entered_via: Option<(Chord, ModeId)>,
     /// Cached rendered bindings for this frame.
     pub rendered: Vec<Binding>,
-    /// True when this frame requests capture-all while HUD is visible.
+    /// True when the binding that entered this mode requested capture-all.
+    pub entry_capture: bool,
+    /// True when the most recent render requested capture-all.
     pub capture: bool,
 }
 

@@ -151,6 +151,7 @@ impl ModeStack {
             closure,
             entered_via,
             rendered: Vec::new(),
+            entry_capture: capture,
             capture,
         });
     }
@@ -179,6 +180,7 @@ fn root_frame(closure: ModeRef) -> ModeFrame {
         closure,
         entered_via: None,
         rendered: Vec::new(),
+        entry_capture: false,
         capture: false,
     }
 }

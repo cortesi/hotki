@@ -51,6 +51,7 @@ mod tests {
             closure: cfg.root(),
             entered_via: None,
             rendered: Vec::new(),
+            entry_capture: false,
             capture: false,
         }
     }
@@ -74,8 +75,45 @@ mod tests {
             closure: mode,
             entered_via: Some((binding.chord.clone(), mode_id)),
             rendered: Vec::new(),
+            entry_capture: capture,
             capture,
         });
+    }
+
+    #[test]
+    fn conditional_capture_does_not_latch_across_rerenders() {
+        let source = r#"
+return function(menu, ctx)
+    if ctx.window ~= nil and ctx.window.app == "Terminal" then
+        menu:capture()
+    end
+    menu:bind("a", "Act", hotki.actions.pop)
+end
+"#;
+        let mut cfg = load_test_config("conditional-capture", source).expect("load cfg");
+        let base_style = cfg.base_style();
+        let mut stack = vec![root_frame(&cfg)];
+
+        let terminal_out = render_stack(
+            &mut cfg,
+            &mut stack,
+            &base_ctx("Terminal", true, 0),
+            &base_style,
+        )
+        .expect("render Terminal");
+        assert!(terminal_out.state.capture);
+
+        let safari_out = render_stack(
+            &mut cfg,
+            &mut stack,
+            &base_ctx("Safari", true, 0),
+            &base_style,
+        )
+        .expect("render Safari");
+        assert!(
+            !safari_out.state.capture,
+            "conditional menu:capture() must not latch when the condition becomes false"
+        );
     }
 
     fn assert_heap_plateaus(baseline_heap: usize, retained_heap: usize) {

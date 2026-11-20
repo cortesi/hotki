@@ -95,7 +95,7 @@ fn render_mode(
     frame: &ModeFrame,
     ctx: &ModeCtx,
 ) -> Result<(ModeView, Vec<Effect>), Error> {
-    let builder = super::host_userdata::ModeBuilder::new_for_render(frame.capture);
+    let builder = super::host_userdata::ModeBuilder::new_for_render(frame.entry_capture);
     let render_fn = frame.closure.func.clone();
     cfg.run_entry(|scope| {
         let builder_value = super::host_userdata::mode_builder_userdata(scope, builder.clone())?;
