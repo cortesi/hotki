@@ -216,10 +216,7 @@ impl App for HotkiApp {
         self.receive_presentation_requests();
 
         let notification_stack = self.notifications.stack_aliases();
-        let presented_health = self
-            .runtime_health_override
-            .as_deref()
-            .unwrap_or(&self.runtime_health);
+        let presented_health = self.presented_health();
         self.fixture_runtime.update_diagnostics(
             presented_health,
             &self.server_bindings,
@@ -293,7 +290,7 @@ impl HotkiApp {
         );
 
         let runtime_notify_config = bootstrap.initial_style.notify.clone();
-        let mut notifications = NotificationCenter::new(&runtime_notify_config);
+        let notifications = NotificationCenter::new(&runtime_notify_config);
         let mut main_window = MainWindow::new(bootstrap.initial_style.notify.theme.clone());
         main_window.set_runtime_health(&runtime_health);
         let logs_window = LogsWindow::new(fixture_runtime.diagnostic_store());
@@ -302,13 +299,8 @@ impl HotkiApp {
         permissions.set_control_sender(bootstrap.tx_ctrl.clone());
         permissions.set_ui_sender(bootstrap.tx_ui.clone());
 
-        let metrics = DisplayMetrics::default();
-        let mut hud = Hud::new(&bootstrap.initial_style.hud);
-        let mut selector = SelectorWindow::new(&bootstrap.initial_style.selector);
-        hud.set_display_metrics(metrics.clone());
-        selector.set_display_metrics(metrics.clone());
-        notifications.set_display_metrics(metrics.clone());
-        main_window.set_display_metrics(metrics.clone());
+        let hud = Hud::new(&bootstrap.initial_style.hud);
+        let selector = SelectorWindow::new(&bootstrap.initial_style.selector);
 
         let devmcp = bootstrap.prepared_devmcp.attach();
 
@@ -322,7 +314,7 @@ impl HotkiApp {
             logs_window,
             permissions,
             shutdown_in_progress: false,
-            display_metrics: metrics,
+            display_metrics: DisplayMetrics::default(),
             runtime_notify_config,
             notification_presentation_overridden: false,
             runtime_hud_state: None,
@@ -575,15 +567,22 @@ impl HotkiApp {
             .set_state(hud.rows.clone(), hud.visible, hud.breadcrumbs.clone());
     }
 
+    /// Return the runtime health currently presented by the UI.
+    fn presented_health(&self) -> &RuntimeHealth {
+        self.runtime_health_override
+            .as_deref()
+            .unwrap_or(&self.runtime_health)
+    }
+
     /// Propagate one runtime-health snapshot to every normal UI surface.
     fn apply_runtime_health(&mut self) {
+        if !self.presented_health().server_connected() {
+            self.hud.clear_key_state();
+        }
         let health = self
             .runtime_health_override
             .as_deref()
             .unwrap_or(&self.runtime_health);
-        if !health.server_connected() {
-            self.hud.clear_key_state();
-        }
         self.main_window.set_runtime_health(health);
         if let Some(tray) = self.tray.as_ref() {
             tray.set_runtime_health(health);
@@ -594,7 +593,7 @@ impl HotkiApp {
     fn handle_main_window_command(&mut self, command: MainWindowCommand) {
         match command {
             MainWindowCommand::Primary(PrimaryAction::OpenSecureInputOwner) => {
-                let Some(owner) = self.runtime_health.input.secure_input_owner.as_ref() else {
+                let Some(owner) = self.presented_health().input.secure_input_owner.as_ref() else {
                     tracing::warn!("Secure Input owner disappeared before activation");
                     return;
                 };
