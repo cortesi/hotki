@@ -10,12 +10,14 @@ use std::{
 
 use egui::Context;
 use eguidev::{
-    DevMcp, DiagnosticError, FixtureError, FixtureResponse, FixtureResult, FixtureSpec, FrameGuard,
-    ViewportSel, WidgetRole, WidgetRoleMeta, WidgetValue,
+    DevMcp, DiagnosticError, FixtureError, FixtureParam, FixtureParams, FixtureResponse,
+    FixtureResult, FixtureSpec, FixtureTargetSpec, FrameGuard, ViewportSel, WidgetRole,
+    WidgetRoleMeta, WidgetValue,
 };
 use hotki_protocol::{
     DisplayFrame, DisplaysSnapshot, HudRow, HudState, InputHealth, Mode, MsgToUI, NotifyKind,
-    NotifyPos, SecureInputOwner, SecureInputState, Style, TapLifecycle, TapMode, Toggle,
+    NotifyPos, SecureInputOwner, SecureInputState, SelectorItemSnapshot, SelectorSnapshot, Style,
+    TapLifecycle, TapMode, Toggle,
 };
 use mac_keycode::Chord;
 use permissions::{PermissionState, PermissionsStatus};
@@ -23,7 +25,7 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
-    app::{HudPresentation, NotificationPresentation, UiCommand, UiEvent},
+    app::{HudPresentation, NotificationPresentation, SelectorPresentation, UiCommand, UiEvent},
     diagnostics::{self, DiagnosticStore},
     health::{InputProjection, RuntimeHealth, RuntimeState},
     logs,
@@ -140,12 +142,20 @@ pub fn build_devmcp(
     };
     let diagnostic_runtime = fixture_runtime.clone();
     let idle_runtime = fixture_runtime.clone();
+    let shutdown_ctrl = bridge.tx_ctrl.clone();
     let devmcp = DevMcp::new()
+        // The root viewport cancels its close, so a managed shutdown quits
+        // through the runtime, as the tray's Quit does.
+        .on_shutdown(move || {
+            if shutdown_ctrl.send(ControlMsg::Shutdown).is_err() {
+                tracing::warn!("devtools shutdown found the runtime already stopped");
+            }
+        })
         .fixtures(fixture_specs())
         .expect("hard-coded hotki fixture specs are valid")
         .on_fixture_runtime(move |call| {
             let fixture = resolve_fixture(&call.name)?;
-            bridge.apply(fixture)
+            bridge.apply(fixture, &call.params)
         })
         .expect("hard-coded hotki fixture handler is unique")
         .diagnostic("hotki.state", move || diagnostic_runtime.diagnostic())
@@ -235,6 +245,8 @@ enum HotkiFixture {
     NotificationLeftVariants,
     /// Vertically truncated notification fixture.
     NotificationTruncated,
+    /// One notification of a chosen kind with the default style.
+    NotificationSingle,
     /// Server-driven HUD fixture.
     Hud,
     /// Server-driven Demo submenu fixture.
@@ -245,6 +257,8 @@ enum HotkiFixture {
     HudPressed,
     /// Server-driven mini HUD fixture.
     HudMini,
+    /// Direct HUD fixture with the default style and three submenus.
+    HudDefault,
     /// Server-driven selector fixture.
     Selector,
     /// Server-driven selector query fixture.
@@ -253,6 +267,8 @@ enum HotkiFixture {
     SelectorConfirmed,
     /// Selector cancellation fixture.
     SelectorCanceled,
+    /// Direct selector fixture with a query and three matches.
+    SelectorMatches,
 }
 
 /// One Hotki fixture definition.
@@ -380,6 +396,12 @@ const HOTKI_FIXTURES: &[HotkiFixtureDefinition] = &[
         "UI-thread lane: create a notification that must vertically truncate on a short display.",
     ),
     HotkiFixtureDefinition::new(
+        HotkiFixture::NotificationSingle,
+        "hotki.notifications.single",
+        "UI-thread lane: show one notification of the chosen kind with the default style, \
+         in the viewport `notification.<kind>`.",
+    ),
+    HotkiFixtureDefinition::new(
         HotkiFixture::Hud,
         "hotki.hud",
         "Runtime/server lane: open the demo HUD through server key injection.",
@@ -405,6 +427,11 @@ const HOTKI_FIXTURES: &[HotkiFixtureDefinition] = &[
         "UI-thread lane: render the deterministic mini HUD style.",
     ),
     HotkiFixtureDefinition::new(
+        HotkiFixture::HudDefault,
+        "hotki.hud.default",
+        "UI-thread lane: render a HUD of three submenus with the default style.",
+    ),
+    HotkiFixtureDefinition::new(
         HotkiFixture::Selector,
         "hotki.selector",
         "Runtime/server lane: open the demo selector through server key injection.",
@@ -423,6 +450,12 @@ const HOTKI_FIXTURES: &[HotkiFixtureDefinition] = &[
         HotkiFixture::SelectorCanceled,
         "hotki.selector.canceled",
         "Runtime/server lane: cancel the selector, then open recent activity.",
+    ),
+    HotkiFixtureDefinition::new(
+        HotkiFixture::SelectorMatches,
+        "hotki.selector.matches",
+        "UI-thread lane: render the selector with the query `cal`, three matches, and the \
+         default style.",
     ),
 ];
 
@@ -498,6 +531,11 @@ impl HotkiFixture {
             Self::NotificationVariants
             | Self::NotificationLeftVariants
             | Self::NotificationTruncated => app_ready(spec),
+            Self::NotificationSingle => app_ready(spec).param(
+                FixtureParam::text("kind", "Notification kind.")
+                    .choices(SingleNotification::ALL.iter().map(|shot| shot.kind_name()))
+                    .default(SingleNotification::Info.kind_name()),
+            ),
             Self::Hud => runtime_ready(spec)
                 .ready_value_in(
                     "hud.row.0.chord",
@@ -535,6 +573,18 @@ impl HotkiFixture {
                     viewport_sel("hud"),
                 )
                 .ready_in("hud.mini.title", viewport_sel("hud")),
+            Self::HudDefault => app_ready(spec)
+                .ready_value_in(
+                    "hud.row.2.desc",
+                    WidgetValue::Text("Media".to_string()),
+                    viewport_sel("hud"),
+                )
+                .ready_in("hud.panel", viewport_sel("hud")),
+            Self::SelectorMatches => app_ready(spec).ready_value_in(
+                "selector.item.2.label",
+                WidgetValue::Text("Calculator".to_string()),
+                viewport_sel("selector"),
+            ),
             Self::Selector => runtime_ready(spec)
                 .precondition_value_in(
                     "hud.row.0.chord",
@@ -647,6 +697,64 @@ fn tall_hud_display_snapshot() -> DisplaysSnapshot {
     }
 }
 
+/// Time of the activity rows of the populated and invalid-config fixtures.
+const FIXTURE_ACTIVITY_TIME: &str = "09:41";
+
+/// Seconds that a single-notification fixture keeps its card, so that a
+/// capture never races the dismissal. The next fixture clears it.
+const SINGLE_NOTIFICATION_TIMEOUT_SECS: f32 = 3600.0;
+
+/// The notification kinds of `hotki.notifications.single`, with their content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SingleNotification {
+    /// An error notification.
+    Error,
+    /// An informational notification.
+    Info,
+    /// A success notification.
+    Success,
+    /// A warning notification.
+    Warn,
+}
+
+impl SingleNotification {
+    /// Every kind, in the order of the fixture's choices.
+    const ALL: [Self; 4] = [Self::Error, Self::Info, Self::Success, Self::Warn];
+
+    /// The `kind` param value, which is also the protocol name of the kind.
+    fn kind_name(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Info => "info",
+            Self::Success => "success",
+            Self::Warn => "warn",
+        }
+    }
+
+    /// Resolve a validated `kind` param.
+    fn from_name(name: &str) -> Result<Self, String> {
+        Self::ALL
+            .into_iter()
+            .find(|shot| shot.kind_name() == name)
+            .ok_or_else(|| format!("unknown notification kind `{name}`"))
+    }
+
+    /// The eguidev name of the card and its viewport.
+    fn viewport_name(self) -> String {
+        format!("notification.{}", self.kind_name())
+    }
+
+    /// The protocol kind, title, and body of the card.
+    fn content(self) -> (NotifyKind, &'static str, &'static str) {
+        match self {
+            Self::Error => (NotifyKind::Error, "Error", "Command failed"),
+            Self::Info => (NotifyKind::Info, "Info", "Background task started"),
+            Self::Success => (NotifyKind::Success, "Success", "Operation completed"),
+            Self::Warn => (NotifyKind::Warn, "Warning", "Check the current selection"),
+        }
+    }
+}
+
 /// Fixture bridge into production UI and runtime channels.
 #[derive(Clone)]
 struct FixtureBridge {
@@ -680,18 +788,24 @@ fn ready_health() -> RuntimeHealth {
 
 impl FixtureBridge {
     /// Apply a typed fixture through Hotki's existing event lanes.
-    fn apply(&self, fixture: HotkiFixture) -> FixtureResult {
-        self.apply_fixture(fixture)
-            .map(|()| {
+    fn apply(&self, fixture: HotkiFixture, params: &FixtureParams) -> FixtureResult {
+        self.apply_fixture(fixture, params)
+            .inspect(|_response| {
                 self.fixture_runtime.request_repaint();
-                FixtureResponse::new()
             })
             .map_err(|error| FixtureError::new("hotki_fixture", error))
     }
 
     /// Dispatch one typed fixture onto the lane that owns the affected state.
-    fn apply_fixture(&self, fixture: HotkiFixture) -> Result<(), String> {
+    fn apply_fixture(
+        &self,
+        fixture: HotkiFixture,
+        params: &FixtureParams,
+    ) -> Result<FixtureResponse, String> {
         match fixture {
+            HotkiFixture::NotificationSingle => return self.show_single_notification(params),
+            HotkiFixture::HudDefault => self.show_default_hud()?,
+            HotkiFixture::SelectorMatches => self.show_matching_selector()?,
             HotkiFixture::BasicDefault | HotkiFixture::MainReadyEmpty => {
                 self.clear_transient_ui()?;
                 self.set_runtime_health(ready_health())?;
@@ -699,6 +813,7 @@ impl FixtureBridge {
             }
             HotkiFixture::MainPopulated => {
                 self.clear_transient_ui()?;
+                self.fix_activity_time()?;
                 self.set_runtime_health(ready_health())?;
                 self.send_ui_message(MsgToUI::Notify {
                     kind: NotifyKind::Info,
@@ -728,6 +843,7 @@ impl FixtureBridge {
             }
             HotkiFixture::MainInvalidConfig => {
                 self.clear_transient_ui()?;
+                self.fix_activity_time()?;
                 self.set_runtime_health(RuntimeHealth {
                     state: RuntimeState::ConfigRejected {
                         active: Some(PathBuf::from("/Users/example/.hotki/previous.luau")),
@@ -859,7 +975,7 @@ impl FixtureBridge {
                 self.show_main_window()?;
             }
         }
-        Ok(())
+        Ok(FixtureResponse::new())
     }
 
     /// Present one deterministic Secure Input state in the main window.
@@ -904,6 +1020,79 @@ impl FixtureBridge {
             })?;
         }
         Ok(())
+    }
+
+    /// Show one notification of the `kind` param that stays until the next
+    /// fixture, named by its kind, and wait for its card.
+    fn show_single_notification(&self, params: &FixtureParams) -> Result<FixtureResponse, String> {
+        let shot = SingleNotification::from_name(params.text("kind"))?;
+        self.clear_transient_ui()?;
+        let mut config = Style::default().notify;
+        config.timeout = SINGLE_NOTIFICATION_TIMEOUT_SECS;
+        self.send_ui_command(UiCommand::SetNotificationPresentationOverride(Some(
+            Box::new(NotificationPresentation {
+                config,
+                displays: DisplaysSnapshot::default(),
+            }),
+        )))?;
+        let name = shot.viewport_name();
+        let (kind, title, text) = shot.content();
+        self.send_ui_command(UiCommand::NamedNotice {
+            name: name.clone(),
+            kind,
+            title: title.to_string(),
+            text: text.to_string(),
+        })?;
+        let viewport = ViewportSel::name(name.clone())
+            .map_err(|error| format!("invalid notification viewport name: {error}"))?;
+        Ok(FixtureResponse::new()
+            .ready(FixtureTargetSpec::visible(format!("{name}.body")).in_viewport(viewport)))
+    }
+
+    /// Render the HUD of a root menu with three submenus and the default style.
+    fn show_default_hud(&self) -> Result<(), String> {
+        self.clear_transient_ui()?;
+        let rows = [("h", "Hotki"), ("n", "Notifications"), ("m", "Media")]
+            .into_iter()
+            .map(|(chord, desc)| {
+                Ok(HudRow {
+                    chord: Chord::parse(chord)
+                        .ok_or_else(|| format!("invalid default HUD chord {chord}"))?,
+                    desc: desc.to_string(),
+                    is_mode: true,
+                    stay: false,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        self.send_fixture_hud(Mode::Hud, "Main", rows)
+    }
+
+    /// Render the selector after the query `cal`, with the default style.
+    fn show_matching_selector(&self) -> Result<(), String> {
+        self.clear_transient_ui()?;
+        let items = ["Calendar", "Callsheet", "Calculator"]
+            .into_iter()
+            .map(|label| SelectorItemSnapshot {
+                label: label.to_string(),
+                sublabel: Some(format!("demo://{}", label.to_lowercase())),
+                label_match_indices: vec![0, 1, 2],
+            })
+            .collect::<Vec<_>>();
+        let total_matches = items.len();
+        self.send_ui_command(UiCommand::SetSelectorPresentationOverride(Some(Box::new(
+            SelectorPresentation {
+                style: Style::default().selector,
+                snapshot: SelectorSnapshot {
+                    title: "Selector Demo".to_string(),
+                    placeholder: "Search demo items...".to_string(),
+                    query: "cal".to_string(),
+                    items,
+                    selected: 0,
+                    total_matches,
+                },
+                displays: DisplaysSnapshot::default(),
+            },
+        ))))
     }
 
     /// Create one notification with a deliberately over-height body.
@@ -989,6 +1178,8 @@ impl FixtureBridge {
     /// Clear UI-local transient state before applying a fixture.
     fn clear_transient_ui(&self) -> Result<(), String> {
         self.send_ui_message(MsgToUI::SelectorHide)?;
+        self.send_ui_command(UiCommand::SetSelectorPresentationOverride(None))?;
+        self.send_ui_command(UiCommand::SetActivityTimeOverride(None))?;
         self.send_ui_message(MsgToUI::ClearNotifications)?;
         self.send_ui_command(UiCommand::SetPermissionStatusOverride(None))?;
         self.send_ui_command(UiCommand::SetNotificationPresentationOverride(None))?;
@@ -998,6 +1189,14 @@ impl FixtureBridge {
         self.send_ui_command(UiCommand::HideAbout)?;
         self.send_ui_command(UiCommand::HideLogs)?;
         self.send_ui_message(MsgToUI::ShowMainWindow(Toggle::Off))
+    }
+
+    /// Show one fixed time on the activity rows, so that a capture does not
+    /// change with the clock.
+    fn fix_activity_time(&self) -> Result<(), String> {
+        self.send_ui_command(UiCommand::SetActivityTimeOverride(Some(
+            FIXTURE_ACTIVITY_TIME.to_string(),
+        )))
     }
 
     /// Open the main window through the same event consumed by normal actions.

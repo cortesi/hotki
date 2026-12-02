@@ -5,7 +5,7 @@
 // Declared features: default
 // Binaries: smoketest
 // Workspace dependencies: hotki-protocol, hotki-server, logging, mac-keycode
-// Workspace dependents: hotki-shots
+// Workspace dependents: none
 
 //! Shared ownership harness for launched Hotki app sessions.
 
@@ -424,9 +424,6 @@ pub mod windows {
 
         /// Wait until a child-owned window with an exact title is visible.
         pub fn wait_for_title(self, title: &str) -> crate::error::Result<WindowSnapshot>;
-
-        /// Wait until no child-owned window has the exact title.
-        pub fn wait_until_closed(self, title: &str) -> crate::error::Result<()>;
     }
 
     /// Serializable summary of a Hotki-owned window observation.
@@ -455,10 +452,6 @@ pub mod windows {
     }
 
     impl WindowSnapshot {
-        /// Capture this exact window into a PNG file within the remaining run
-        /// budget.
-        pub fn capture_png(&self, path: &Path, remaining: Duration) -> crate::error::Result<()>;
-
         /// Right edge in CoreGraphics global coordinates.
         pub fn max_x(&self) -> f32;
 

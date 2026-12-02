@@ -35,6 +35,10 @@ pub struct OverlayWindow {
     last_pos: Option<Pos2>,
     /// Last known inner size applied to the viewport.
     last_size: Option<Vec2>,
+    /// Whether a hide has sent `Visible(false)` since the last show. egui
+    /// applies the commands of a frame after the viewport's builder, so a show
+    /// in the frame of a hide must send `Visible(true)` after it.
+    hidden: bool,
 }
 
 impl OverlayWindow {
@@ -45,6 +49,7 @@ impl OverlayWindow {
             metrics: OverlayMetrics::default(),
             last_pos: None,
             last_size: None,
+            hidden: false,
         }
     }
 
@@ -67,6 +72,7 @@ impl OverlayWindow {
     /// Hide the viewport immediately.
     pub fn hide(&mut self, ctx: &Context) {
         self.reset_geometry();
+        self.hidden = true;
         ctx.send_viewport_cmd_to(self.id, ViewportCommand::Visible(false));
     }
 
@@ -80,14 +86,19 @@ impl OverlayWindow {
         changed
     }
 
-    /// Keep the cached viewport geometry in sync with the desired geometry.
+    /// Keep the cached viewport geometry in sync with the desired geometry, and
+    /// show the window again after a hide.
     pub fn sync_builder(
-        &self,
+        &mut self,
         ctx: &Context,
         mut builder: ViewportBuilder,
         pos: Pos2,
         size: Vec2,
     ) -> ViewportBuilder {
+        if self.hidden {
+            self.hidden = false;
+            ctx.send_viewport_cmd_to(self.id, ViewportCommand::Visible(true));
+        }
         if self.last_pos != Some(pos) {
             ctx.send_viewport_cmd_to(self.id, ViewportCommand::OuterPosition(pos));
         }
@@ -104,5 +115,73 @@ impl OverlayWindow {
     pub fn record_geometry(&mut self, pos: Pos2, size: Vec2) {
         self.last_pos = Some(pos);
         self.last_size = Some(size);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Context, RawInput, ViewportBuilder, ViewportCommand, pos2, vec2};
+
+    use super::OverlayWindow;
+
+    /// Run one frame and return the commands sent to `window`'s viewport.
+    fn frame_commands(
+        ctx: &Context,
+        window: &mut OverlayWindow,
+        mut frame: impl FnMut(&Context, &mut OverlayWindow),
+    ) -> Vec<ViewportCommand> {
+        let id = window.id();
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            frame(ui.ctx(), window);
+            // Show the viewport, so that the frame reports its commands.
+            ui.ctx()
+                .show_viewport_deferred(id, ViewportBuilder::default(), |_, _| {});
+        });
+        // No renderer applies the font atlas of the frame.
+        output.textures_delta.clear();
+        output
+            .viewport_output
+            .get(&id)
+            .map(|viewport| viewport.commands.clone())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn show_in_the_frame_of_a_hide_ends_visible() {
+        let ctx = Context::default();
+        ctx.set_embed_viewports(false);
+        let mut window = OverlayWindow::new("overlay_test");
+        let commands = frame_commands(&ctx, &mut window, |ctx, window| {
+            window.hide(ctx);
+            window.sync_builder(
+                ctx,
+                ViewportBuilder::default(),
+                pos2(1.0, 2.0),
+                vec2(3.0, 4.0),
+            );
+        });
+        let visibility = commands
+            .iter()
+            .filter_map(|command| match command {
+                ViewportCommand::Visible(visible) => Some(*visible),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(visibility, vec![false, true]);
+
+        let commands = frame_commands(&ctx, &mut window, |ctx, window| {
+            window.sync_builder(
+                ctx,
+                ViewportBuilder::default(),
+                pos2(1.0, 2.0),
+                vec2(3.0, 4.0),
+            );
+        });
+        assert!(
+            !commands
+                .iter()
+                .any(|command| matches!(command, ViewportCommand::Visible(_))),
+            "a shown window sends no visibility command"
+        );
     }
 }

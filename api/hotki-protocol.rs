@@ -3,7 +3,7 @@
 // Package: hotki-protocol
 // Publish: crates.io
 // Workspace dependencies: mac-keycode
-// Workspace dependents: config, hotki-app, hotki-app-session, hotki-engine, hotki-server, hotki-shots, hotki-world, logging
+// Workspace dependents: config, hotki-app, hotki-app-session, hotki-engine, hotki-server, hotki-world, logging
 
 //! Hotki protocol types for client/server IPC and UI integration.
 //!

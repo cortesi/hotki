@@ -318,11 +318,18 @@ fn measure_notification_icon(
     ctx.fonts_mut(|fonts| {
         let galley = fonts.layout_no_wrap(
             icon.to_string(),
-            egui::FontId::new(style.title_font_size * 2.0, egui::FontFamily::Proportional),
+            icon_font(style.title_font_size * 2.0),
             title_fg,
         );
         (galley.size().x, galley.size().y)
     })
+}
+
+/// The font of a notification icon. The monospace family leads with the
+/// embedded Nerd Font, which holds the icon glyphs, and falls back to egui's
+/// fonts for other symbols.
+fn icon_font(size: f32) -> egui::FontId {
+    egui::FontId::new(size, egui::FontFamily::Monospace)
 }
 
 /// Manages transient in-app notifications and their windows.
@@ -426,8 +433,7 @@ impl NotificationCenter {
             );
             let mut icon_job = icon_job;
             if let Some(section) = icon_job.sections.first_mut() {
-                section.format.font_id =
-                    egui::FontId::new(style.title_size * 2.0, egui::FontFamily::Proportional);
+                section.format.font_id = icon_font(style.title_size * 2.0);
             }
             Self::paint_measured_label(
                 ui,
@@ -536,6 +542,17 @@ impl NotificationCenter {
 
     /// Queue a new notification to be displayed.
     pub fn push(&mut self, kind: NotifyKind, title: String, text: String) {
+        self.push_item(None, kind, title, text);
+    }
+
+    /// Queue a notification whose card has a fixed eguidev name instead of a
+    /// numbered live id, so that a script can name its viewport in advance.
+    pub fn push_named(&mut self, name: String, kind: NotifyKind, title: String, text: String) {
+        self.push_item(Some(name), kind, title, text);
+    }
+
+    /// Queue one notification, named by `name` or by the next live id.
+    fn push_item(&mut self, name: Option<String>, kind: NotifyKind, title: String, text: String) {
         let created = Instant::now();
         self.backlog.insert(
             0,
@@ -550,7 +567,8 @@ impl NotificationCenter {
             self.backlog.truncate(self.max_items);
         }
 
-        let (viewport, dev_id) = self.next_notification_identity();
+        let (viewport, live_id) = self.next_notification_identity();
+        let dev_id = name.unwrap_or(live_id);
         let width = self.width.max(1.0);
         let item = NotificationItem {
             viewport,

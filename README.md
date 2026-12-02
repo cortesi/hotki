@@ -27,7 +27,7 @@ embedded CLI at `~/.local/bin/hotki`.
 
 ## Screenshots
 
-Generated from Hotki's embedded default style with `cargo xtask screenshots`.
+Generated from Hotki's embedded default style with `edev gallery`. See [DEV.md](./DEV.md#screenshot-gallery).
 
 ### HUD
 

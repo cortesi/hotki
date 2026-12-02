@@ -92,6 +92,9 @@ pub struct MainWindow {
     theme: NotifyTheme,
     /// Complete presentation derived from the latest runtime snapshot.
     presentation: RuntimePresentation,
+    /// Time shown on every activity row instead of its arrival time, while a
+    /// devtools fixture fixes the clock.
+    activity_time_override: Option<String>,
 }
 
 impl MainWindow {
@@ -106,6 +109,7 @@ impl MainWindow {
             last_saved: None,
             theme,
             presentation: RuntimeHealth::default().presentation(),
+            activity_time_override: None,
         }
     }
 
@@ -141,6 +145,12 @@ impl MainWindow {
     /// Update display metrics used for session geometry restore.
     pub fn set_display_metrics(&mut self, metrics: DisplayMetrics) {
         self.viewport.set_display_metrics(metrics);
+    }
+
+    /// Show `time` on every activity row instead of its arrival time, or clear
+    /// the override.
+    pub(crate) fn set_activity_time_override(&mut self, time: Option<String>) {
+        self.activity_time_override = time;
     }
 
     /// Replace the presentation model from one complete runtime snapshot.
@@ -375,7 +385,10 @@ impl MainWindow {
                             RichText::new(&entry.title).strong(),
                         );
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                            let text = entry.received_at.format("%H:%M").to_string();
+                            let text = self
+                                .activity_time_override
+                                .clone()
+                                .unwrap_or_else(|| entry.received_at.format("%H:%M").to_string());
                             let response = ui.add_sized(
                                 [TIMESTAMP_WIDTH, ui.spacing().interact_size.y],
                                 Label::new(RichText::new(&text).weak()),

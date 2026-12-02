@@ -21,7 +21,7 @@ Hotki protocol types for client/server IPC and UI integration.
 
 - Publish: crates.io
 - Workspace dependencies: mac-keycode
-- Workspace dependents: config, hotki-app, hotki-app-session, hotki-engine, hotki-server, hotki-shots, hotki-world, logging
+- Workspace dependents: config, hotki-app, hotki-app-session, hotki-engine, hotki-server, hotki-world, logging
 - Items: 57
 - Exposes: mac-keycode, mrpc, serde_core, tokio
 
@@ -116,8 +116,8 @@ Shared ownership harness for launched Hotki app sessions.
 - Declared features: default
 - Binaries: smoketest
 - Workspace dependencies: hotki-protocol, hotki-server, logging, mac-keycode
-- Workspace dependents: hotki-shots
-- Items: 79
+- Workspace dependents: none
+- Items: 77
 - Exposes: hotki-protocol
 
 ## xtask
@@ -138,5 +138,3 @@ Internal build and development tasks for the Hotki workspace.
 - hotki: workspace dependencies: config, logging
 
 - hotki-app: workspace dependencies: config, hotki-protocol, hotki-server, logging, mac-keycode, permissions
-
-- hotki-shots: workspace dependencies: hotki-app-session, hotki-protocol

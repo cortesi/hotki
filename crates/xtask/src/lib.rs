@@ -4,7 +4,7 @@ mod cargo_env;
 
 use clap::{Parser, Subcommand};
 
-/// Atomic publication helpers shared by install and screenshot tasks.
+/// Atomic publication helpers of the install task.
 mod artifact;
 /// `.app` bundle build tasks.
 mod bundle;
@@ -18,8 +18,6 @@ mod error;
 mod install;
 /// Luau validation tasks.
 mod luau;
-/// Screenshot generation tasks.
-mod screenshots;
 /// Workspace discovery and metadata helpers.
 mod workspace;
 
@@ -45,8 +43,6 @@ enum Xtask {
     Edev,
     /// Install Hotki to `/Applications` and link the CLI.
     Install(install::InstallArgs),
-    /// Generate UI screenshots for the README gallery.
-    Screenshots,
     /// Validate Luau API/docs, style files, and example configs.
     Luau,
 }
@@ -61,7 +57,6 @@ pub fn run() -> Result<()> {
         Xtask::BundleDev(args) => bundle::bundle_dev(&root_dir, &args),
         Xtask::Edev => edev::validate(&root_dir),
         Xtask::Install(args) => install::install(&root_dir, &args),
-        Xtask::Screenshots => screenshots::screenshots(&root_dir),
         Xtask::Luau => luau::luau(&root_dir),
     }
 }

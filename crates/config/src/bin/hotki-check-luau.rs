@@ -1,7 +1,7 @@
 //! Luau corpus validator binary for hotki.
 //!
 //! Validates checked-in Luau API definitions, embedded styles, example configs,
-//! screenshot fixture configs, and Markdown documentation fences.
+//! and Markdown documentation fences.
 
 use std::{
     env,
@@ -80,25 +80,6 @@ fn validate_workspace_luau(root_dir: &Path) -> Result<()> {
     }
 
     validate_markdown_configs(root_dir)?;
-
-    println!("==> screenshot config");
-    let screenshot_config_path = root_dir.join("crates/hotki-shots/fixtures/config.luau");
-    let report = check_luau_config(&screenshot_config_path).map_err(|source| CheckError::Luau {
-        path: screenshot_config_path.clone(),
-        message: source.pretty(),
-    })?;
-    println!(
-        "{}: modules: {}, style file: {}",
-        screenshot_config_path
-            .strip_prefix(root_dir)
-            .unwrap_or(&screenshot_config_path)
-            .to_string_lossy(),
-        report.modules,
-        matches!(
-            report.resolved_style.provenance,
-            StyleProvenance::Override { .. }
-        )
-    );
 
     Ok(())
 }

@@ -1,12 +1,4 @@
-use std::{
-    cmp::Ordering,
-    ffi::{OsStr, OsString},
-    fs, io,
-    path::Path,
-    process::Command,
-    thread,
-    time::Duration,
-};
+use std::{cmp::Ordering, thread, time::Duration};
 
 use core_foundation::{
     array::CFArray,
@@ -30,7 +22,6 @@ use objc2_foundation::MainThreadMarker;
 use crate::{
     config::RunBudget,
     error::{Error, Result},
-    process::spawn_managed,
 };
 
 /// Serializable summary of a Hotki-owned window observation.
@@ -67,76 +58,6 @@ impl WindowSnapshot {
     /// Lower edge in CoreGraphics global coordinates.
     pub fn max_y(&self) -> f32 {
         self.y + self.height
-    }
-
-    /// Capture this exact window into a PNG file within the remaining run
-    /// budget.
-    pub fn capture_png(&self, path: &Path, remaining: Duration) -> Result<()> {
-        let current = self.require_current()?;
-        let mut command = Command::new("screencapture");
-        command.args([
-            OsStr::new("-x"),
-            OsStr::new("-o"),
-            OsStr::new("-l"),
-            OsString::from(current.id.to_string()).as_os_str(),
-            path.as_os_str(),
-        ]);
-        let mut capture = spawn_managed(command)?;
-        let wait_result = capture.wait_with_budget(remaining);
-        let (status, forced) = match wait_result {
-            Ok(outcome) => outcome,
-            Err(error) => {
-                remove_rejected_capture(path);
-                return Err(error);
-            }
-        };
-        if forced {
-            remove_rejected_capture(path);
-            return Err(Error::InvalidState(format!(
-                "screencapture exceeded the remaining run budget for pid {} window {}",
-                current.pid, current.id
-            )));
-        }
-        if !status.success() {
-            return Err(Error::InvalidState(format!(
-                "screencapture failed for pid {} window {} with {status}",
-                current.pid, current.id
-            )));
-        }
-        if !path.is_file() {
-            return Err(Error::InvalidState(format!(
-                "screencapture did not create {}",
-                path.display()
-            )));
-        }
-        if let Err(error) = self.require_current() {
-            remove_rejected_capture(path);
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    /// Re-read CoreGraphics state and require this PID/title/window identity to
-    /// remain current.
-    fn require_current(&self) -> Result<Self> {
-        collect_hotki_windows(self.pid)?
-            .into_iter()
-            .find(|window| window.id == self.id && window.title == self.title)
-            .ok_or_else(|| {
-                Error::InvalidState(format!(
-                    "pid {} no longer owns visible window {} titled '{}'",
-                    self.pid, self.id, self.title
-                ))
-            })
-    }
-}
-
-/// Remove a capture rejected by process or window-ownership validation.
-fn remove_rejected_capture(path: &Path) {
-    if let Err(error) = fs::remove_file(path)
-        && error.kind() != io::ErrorKind::NotFound
-    {
-        tracing::debug!(?error, path = %path.display(), "failed to remove rejected capture");
     }
 }
 
@@ -201,20 +122,6 @@ impl OwnedWindows {
             || {
                 Ok(Error::InvalidState(format!(
                     "pid {} did not expose window '{title}' within {} ms",
-                    self.pid,
-                    self.budget.total_ms()
-                )))
-            },
-        )
-    }
-
-    /// Wait until no child-owned window has the exact title.
-    pub fn wait_until_closed(self, title: &str) -> Result<()> {
-        self.wait_until(
-            || Ok(self.find_title(title)?.is_none().then_some(())),
-            || {
-                Ok(Error::InvalidState(format!(
-                    "pid {} still exposed window '{title}' after {} ms",
                     self.pid,
                     self.budget.total_ms()
                 )))

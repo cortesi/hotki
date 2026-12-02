@@ -10,7 +10,8 @@ use eframe::{App, CreationContext};
 use egui::Context;
 use eguidev::DevMcp;
 use hotki_protocol::{
-    DisplaysSnapshot, HudState, InputHealth, MsgToUI, NotifyConfig, NotifyKind, Style, Toggle,
+    DisplaysSnapshot, HudState, InputHealth, MsgToUI, NotifyConfig, NotifyKind, SelectorSnapshot,
+    SelectorStyle, Style, Toggle,
 };
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy,
@@ -77,8 +78,25 @@ pub enum UiCommand {
         /// Notification body text.
         text: String,
     },
+    /// Show a notification card with a fixed eguidev name, for deterministic
+    /// devtools fixtures.
+    NamedNotice {
+        /// Eguidev name of the card and its viewport.
+        name: String,
+        /// Severity of the notice.
+        kind: NotifyKind,
+        /// Notification title.
+        title: String,
+        /// Notification body text.
+        text: String,
+    },
     /// Override HUD presentation for deterministic devtools fixtures.
     SetHudPresentationOverride(Option<Box<HudPresentation>>),
+    /// Override selector presentation for deterministic devtools fixtures.
+    SetSelectorPresentationOverride(Option<Box<SelectorPresentation>>),
+    /// Override the time of main-window activity rows for deterministic
+    /// devtools fixtures.
+    SetActivityTimeOverride(Option<String>),
 }
 
 /// Notification presentation fixed by one deterministic devtools fixture.
@@ -94,6 +112,16 @@ pub struct HudPresentation {
     /// Complete HUD state applied by the fixture.
     pub(crate) hud: Box<HudState>,
     /// Synthetic display state used to place the fixture HUD.
+    pub(crate) displays: DisplaysSnapshot,
+}
+
+/// Selector presentation fixed by one deterministic devtools fixture.
+pub struct SelectorPresentation {
+    /// Selector style applied while the fixture owns the selector.
+    pub(crate) style: SelectorStyle,
+    /// Complete selector state shown by the fixture.
+    pub(crate) snapshot: SelectorSnapshot,
+    /// Synthetic display state used to place the fixture selector.
     pub(crate) displays: DisplaysSnapshot,
 }
 
@@ -135,6 +163,10 @@ pub struct HotkiApp {
     pub(crate) runtime_hud_state: Option<Box<HudState>>,
     /// Whether a devtools fixture owns HUD presentation.
     pub(crate) hud_presentation_overridden: bool,
+    /// Latest production selector style from the runtime.
+    pub(crate) runtime_selector_style: SelectorStyle,
+    /// Whether a devtools fixture owns selector presentation.
+    pub(crate) selector_presentation_overridden: bool,
     /// Developer automation instrumentation handle.
     pub(crate) devmcp: DevMcp,
     /// Shared fixture and diagnostic state for developer automation.
@@ -319,6 +351,8 @@ impl HotkiApp {
             notification_presentation_overridden: false,
             runtime_hud_state: None,
             hud_presentation_overridden: false,
+            runtime_selector_style: bootstrap.initial_style.selector.clone(),
+            selector_presentation_overridden: false,
             devmcp,
             fixture_runtime,
             runtime_health,
@@ -452,9 +486,23 @@ impl HotkiApp {
             UiCommand::SetHudPresentationOverride(presentation) => {
                 self.set_hud_presentation_override(presentation);
             }
+            UiCommand::SetSelectorPresentationOverride(presentation) => {
+                self.set_selector_presentation_override(ctx, presentation);
+            }
+            UiCommand::SetActivityTimeOverride(time) => {
+                self.main_window.set_activity_time_override(time);
+            }
             UiCommand::Notice { kind, title, text } => {
                 logs::push_client_notification(kind, &title, &text);
                 self.notifications.push(kind, title, text);
+            }
+            UiCommand::NamedNotice {
+                name,
+                kind,
+                title,
+                text,
+            } => {
+                self.notifications.push_named(name, kind, title, text);
             }
         }
         ctx.request_repaint();
@@ -467,7 +515,10 @@ impl HotkiApp {
                 self.display_metrics = DisplayMetrics::from_snapshot(&displays);
                 self.sync_display_metrics();
 
-                self.selector.set_style(hud.style.selector.clone());
+                self.runtime_selector_style = hud.style.selector.clone();
+                if !self.selector_presentation_overridden {
+                    self.selector.set_style(hud.style.selector.clone());
+                }
 
                 self.runtime_notify_config = hud.style.notify.clone();
                 if !self.notification_presentation_overridden {
@@ -484,10 +535,14 @@ impl HotkiApp {
                 self.hud.set_key_state(&chord, pressed, Instant::now());
             }
             MsgToUI::SelectorUpdate(selector) => {
-                self.selector.set_state(selector);
+                if !self.selector_presentation_overridden {
+                    self.selector.set_state(selector);
+                }
             }
             MsgToUI::SelectorHide => {
-                self.selector.hide(ctx);
+                if !self.selector_presentation_overridden {
+                    self.selector.hide(ctx);
+                }
             }
             MsgToUI::Notify { kind, title, text } => {
                 self.notifications.push(kind, title, text);
@@ -511,7 +566,9 @@ impl HotkiApp {
         if !self.hud_presentation_overridden {
             self.hud.set_display_metrics(metrics.clone());
         }
-        self.selector.set_display_metrics(metrics.clone());
+        if !self.selector_presentation_overridden {
+            self.selector.set_display_metrics(metrics.clone());
+        }
         if !self.notification_presentation_overridden {
             self.notifications.set_display_metrics(metrics.clone());
         }
@@ -554,6 +611,27 @@ impl HotkiApp {
             self.hud_presentation_overridden = false;
             self.hud.set_display_metrics(self.display_metrics.clone());
             self.apply_runtime_hud_state();
+        }
+    }
+
+    /// Apply or clear deterministic selector presentation owned by devtools.
+    fn set_selector_presentation_override(
+        &mut self,
+        ctx: &Context,
+        presentation: Option<Box<SelectorPresentation>>,
+    ) {
+        if let Some(presentation) = presentation {
+            self.selector_presentation_overridden = true;
+            self.selector.set_style(presentation.style);
+            self.selector
+                .set_display_metrics(DisplayMetrics::from_snapshot(&presentation.displays));
+            self.selector.set_state(presentation.snapshot);
+        } else if self.selector_presentation_overridden {
+            self.selector_presentation_overridden = false;
+            self.selector.hide(ctx);
+            self.selector.set_style(self.runtime_selector_style.clone());
+            self.selector
+                .set_display_metrics(self.display_metrics.clone());
         }
     }
 

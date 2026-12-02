@@ -1,0 +1,1189 @@
+{
+  "title": "Hotki",
+  "complete": true,
+  "sizes": [
+    {
+      "name": "main",
+      "width": 560,
+      "height": 360
+    }
+  ],
+  "index_size": "main",
+  "pages": [
+    {
+      "id": "hud",
+      "group": "README",
+      "title": "HUD",
+      "caption": "The HUD of a root menu with three submenus, exported as `hud.png`.",
+      "tags": [
+        "readme",
+        "hud"
+      ],
+      "fixture": "hotki.hud.default",
+      "params": {},
+      "script": "10_readme.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 240.0,
+          "actual_height": 125.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "hud-native-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 240.0,
+          "actual_height": 125.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "hud-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "selector",
+      "group": "README",
+      "title": "Selector",
+      "caption": "The selector after the query `cal`, exported as `selector.png`.",
+      "tags": [
+        "readme",
+        "selector"
+      ],
+      "fixture": "hotki.selector.matches",
+      "params": {},
+      "script": "10_readme.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 480.0,
+          "actual_height": 261.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "selector-native-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 480.0,
+          "actual_height": 261.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "selector-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "notification-success",
+      "group": "README",
+      "title": "Success notification",
+      "caption": "One success notification, exported as `notify_success.png`.",
+      "tags": [
+        "readme",
+        "notification"
+      ],
+      "fixture": "hotki.notifications.single",
+      "params": {
+        "kind": "success"
+      },
+      "script": "10_readme.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 420.0,
+          "actual_height": 78.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "notification-success-native-1.jpg",
+          "issues": [
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.success.layout_slop"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.success.display_x"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.success.display_y"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.success.display_width"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.success.display_height"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.success.margin"
+              ]
+            },
+            {
+              "kind": "overlap",
+              "message": "Widgets overlap",
+              "widgets": [
+                "notification.success.icon",
+                "notification.success.body"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.success.layout_slop"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.success.display_x"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.success.display_y"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.success.display_width"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.success.display_height"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.success.margin"
+              ]
+            }
+          ]
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 420.0,
+          "actual_height": 78.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "notification-success-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "notification-info",
+      "group": "README",
+      "title": "Info notification",
+      "caption": "One info notification, exported as `notify_info.png`.",
+      "tags": [
+        "readme",
+        "notification"
+      ],
+      "fixture": "hotki.notifications.single",
+      "params": {
+        "kind": "info"
+      },
+      "script": "10_readme.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 420.0,
+          "actual_height": 78.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "notification-info-native-1.jpg",
+          "issues": [
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.info.layout_slop"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.info.display_x"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.info.display_y"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.info.display_width"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.info.display_height"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.info.margin"
+              ]
+            },
+            {
+              "kind": "overlap",
+              "message": "Widgets overlap",
+              "widgets": [
+                "notification.info.icon",
+                "notification.info.body"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.info.layout_slop"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.info.display_x"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.info.display_y"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.info.display_width"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.info.display_height"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.info.margin"
+              ]
+            }
+          ]
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 420.0,
+          "actual_height": 78.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "notification-info-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "notification-warning",
+      "group": "README",
+      "title": "Warning notification",
+      "caption": "One warning notification, exported as `notify_warning.png`.",
+      "tags": [
+        "readme",
+        "notification"
+      ],
+      "fixture": "hotki.notifications.single",
+      "params": {
+        "kind": "warn"
+      },
+      "script": "10_readme.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 420.0,
+          "actual_height": 78.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "notification-warning-native-1.jpg",
+          "issues": [
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.warn.layout_slop"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.warn.display_x"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.warn.display_y"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.warn.display_width"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.warn.display_height"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.warn.margin"
+              ]
+            },
+            {
+              "kind": "overlap",
+              "message": "Widgets overlap",
+              "widgets": [
+                "notification.warn.icon",
+                "notification.warn.body"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.warn.layout_slop"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.warn.display_x"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.warn.display_y"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.warn.display_width"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.warn.display_height"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.warn.margin"
+              ]
+            }
+          ]
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 420.0,
+          "actual_height": 78.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "notification-warning-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "notification-error",
+      "group": "README",
+      "title": "Error notification",
+      "caption": "One error notification, exported as `notify_error.png`.",
+      "tags": [
+        "readme",
+        "notification"
+      ],
+      "fixture": "hotki.notifications.single",
+      "params": {
+        "kind": "error"
+      },
+      "script": "10_readme.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 420.0,
+          "actual_height": 78.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "notification-error-native-1.jpg",
+          "issues": [
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.error.layout_slop"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.error.display_x"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.error.display_y"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.error.display_width"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.error.display_height"
+              ]
+            },
+            {
+              "kind": "clipping",
+              "message": "Widget is clipped",
+              "widgets": [
+                "notification.error.margin"
+              ]
+            },
+            {
+              "kind": "overlap",
+              "message": "Widgets overlap",
+              "widgets": [
+                "notification.error.icon",
+                "notification.error.body"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.error.layout_slop"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.error.display_x"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.error.display_y"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.error.display_width"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.error.display_height"
+              ]
+            },
+            {
+              "kind": "offscreen",
+              "message": "Widget is outside the viewport",
+              "widgets": [
+                "notification.error.margin"
+              ]
+            }
+          ]
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 420.0,
+          "actual_height": 78.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "notification-error-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "main-ready",
+      "group": "Main window",
+      "title": "Ready",
+      "caption": "Hotki runs and has no recent activity.",
+      "tags": [
+        "empty"
+      ],
+      "fixture": "hotki.main.ready_empty",
+      "params": {},
+      "script": "20_windows.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "main",
+          "width": 560.0,
+          "height": 360.0,
+          "actual_width": 560.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "main-ready-main-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "main",
+          "width": 560.0,
+          "height": 360.0,
+          "actual_width": 560.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "main-ready-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "main-populated",
+      "group": "Main window",
+      "title": "Recent activity",
+      "caption": "Two notifications in recent activity, newest first.",
+      "tags": [],
+      "fixture": "hotki.main.populated",
+      "params": {},
+      "script": "20_windows.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "main",
+          "width": 560.0,
+          "height": 360.0,
+          "actual_width": 560.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "main-populated-main-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "main",
+          "width": 560.0,
+          "height": 360.0,
+          "actual_width": 560.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "main-populated-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "main-permission-required",
+      "group": "Main window",
+      "title": "Permission required",
+      "caption": "Hotki waits for Accessibility and Input Monitoring.",
+      "tags": [
+        "error"
+      ],
+      "fixture": "hotki.main.permission_required",
+      "params": {},
+      "script": "20_windows.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "main",
+          "width": 560.0,
+          "height": 360.0,
+          "actual_width": 560.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "main-permission-required-main-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "main",
+          "width": 560.0,
+          "height": 360.0,
+          "actual_width": 560.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "main-permission-required-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "main-invalid-config",
+      "group": "Main window",
+      "title": "Invalid configuration",
+      "caption": "Hotki rejected a configuration and keeps the previous one.",
+      "tags": [
+        "error"
+      ],
+      "fixture": "hotki.main.invalid_config",
+      "params": {},
+      "script": "20_windows.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "main",
+          "width": 560.0,
+          "height": 360.0,
+          "actual_width": 560.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "main-invalid-config-main-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "main",
+          "width": 560.0,
+          "height": 360.0,
+          "actual_width": 560.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "main-invalid-config-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "main-secure-input",
+      "group": "Main window",
+      "title": "Secure Input",
+      "caption": "Another app holds Secure Input, so physical hotkeys pause.",
+      "tags": [
+        "error"
+      ],
+      "fixture": "hotki.main.secure_input_blocked",
+      "params": {},
+      "script": "20_windows.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "main",
+          "width": 560.0,
+          "height": 360.0,
+          "actual_width": 560.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "main-secure-input-main-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "main",
+          "width": 560.0,
+          "height": 360.0,
+          "actual_width": 560.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "main-secure-input-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "logs",
+      "group": "Logs",
+      "title": "Logs",
+      "caption": "The diagnostic log window with two server entries.",
+      "tags": [],
+      "fixture": "hotki.logs",
+      "params": {},
+      "script": "20_windows.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 800.0,
+          "actual_height": 600.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "logs-native-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 800.0,
+          "actual_height": 600.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "logs-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "permissions-mixed",
+      "group": "Permissions",
+      "title": "One permission missing",
+      "caption": "Accessibility is granted and Input Monitoring is not.",
+      "tags": [
+        "error"
+      ],
+      "fixture": "hotki.permissions.mixed",
+      "params": {},
+      "script": "20_windows.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 620.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "permissions-mixed-native-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 620.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "permissions-mixed-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "permissions-granted",
+      "group": "Permissions",
+      "title": "All permissions granted",
+      "caption": "Both required permissions are granted.",
+      "tags": [],
+      "fixture": "hotki.permissions.all_granted",
+      "params": {},
+      "script": "20_windows.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 620.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "permissions-granted-native-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 620.0,
+          "actual_height": 360.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "permissions-granted-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "hud-pressed",
+      "group": "HUD",
+      "title": "Pressed stay binding",
+      "caption": "A stay binding highlights its row while its key is down.",
+      "tags": [],
+      "fixture": "hotki.hud.pressed",
+      "params": {},
+      "script": "30_hud.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 240.0,
+          "actual_height": 80.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "hud-pressed-native-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 240.0,
+          "actual_height": 80.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "hud-pressed-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "hud-mini",
+      "group": "HUD",
+      "title": "Mini HUD",
+      "caption": "The mini style shows only the title of the mode.",
+      "tags": [],
+      "fixture": "hotki.hud.mini",
+      "params": {},
+      "script": "30_hud.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 59.0,
+          "actual_height": 41.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "hud-mini-native-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 59.0,
+          "actual_height": 41.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "hud-mini-thumb.jpg",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "id": "hud-tall",
+      "group": "HUD",
+      "title": "Tall HUD",
+      "caption": "Twenty-two rows that fit the display without clipping.",
+      "tags": [],
+      "fixture": "hotki.hud.tall",
+      "params": {},
+      "script": "30_hud.luau",
+      "status": "unchanged",
+      "shots": [
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 492.0,
+          "actual_height": 828.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": false,
+          "file": "hud-tall-native-1.jpg",
+          "issues": []
+        },
+        {
+          "size": "native",
+          "width": 0.0,
+          "height": 0.0,
+          "actual_width": 492.0,
+          "actual_height": 828.0,
+          "scale": 2.0,
+          "frame": 1,
+          "frames": 1,
+          "sampled": false,
+          "offset": 0.0,
+          "actual_offset": 0.0,
+          "thumbnail": true,
+          "file": "hud-tall-thumb.jpg",
+          "issues": []
+        }
+      ]
+    }
+  ],
+  "removed": [],
+  "failures": []
+}

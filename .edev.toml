@@ -23,3 +23,44 @@ idle_shutdown_after_secs = 1200
 suite_dir = "smoketest/eguidev"
 suite_timeout_secs = 600
 script_timeout_secs = 60
+
+[gallery]
+# Gallery scripts below the smoke suite also run under `edev smoke`, as checks.
+suite_dir = "smoketest/eguidev/gallery"
+out_dir = "gallery"
+title = "Hotki"
+# The main window opens at this size. The HUD, selector, notification, logs,
+# and permissions pages capture their windows at their own size.
+index_size = "main"
+sizes = [{ name = "main", width = 560, height = 360 }]
+
+# The README screenshots, captured at the window's own size on a Retina display.
+[[gallery.export]]
+page = "hud"
+size = "native"
+path = "assets/screenshots/hud.png"
+
+[[gallery.export]]
+page = "selector"
+size = "native"
+path = "assets/screenshots/selector.png"
+
+[[gallery.export]]
+page = "notification-error"
+size = "native"
+path = "assets/screenshots/notify_error.png"
+
+[[gallery.export]]
+page = "notification-info"
+size = "native"
+path = "assets/screenshots/notify_info.png"
+
+[[gallery.export]]
+page = "notification-success"
+size = "native"
+path = "assets/screenshots/notify_success.png"
+
+[[gallery.export]]
+page = "notification-warning"
+size = "native"
+path = "assets/screenshots/notify_warning.png"
